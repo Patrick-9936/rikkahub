@@ -44,9 +44,18 @@ jobs:
           cache: pnpm
           cache-dependency-path: web-ui/pnpm-lock.yaml
 
+      - name: Set up bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # web-ui собирается через bun (bun мигрирует pnpm-lock в bun.lock),
+      # а пакетный build-скрипт вызывается через pnpm — нужны оба.
       - name: Install web-ui dependencies
         working-directory: web-ui
-        run: pnpm install --frozen-lockfile
+        run: |
+          bun install
+          pnpm install --frozen-lockfile
 
       - name: Restore signing key
         env:
