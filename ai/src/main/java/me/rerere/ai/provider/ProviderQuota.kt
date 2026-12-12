@@ -67,4 +67,10 @@ val ProviderSetting.supportsQuota: Boolean
     get() = when (this) {
         is ProviderSetting.ApiKey -> quotaQuery.enabled
         is ProviderSetting.Account -> credential != null
+        // 本地 / 自建提供商没有厂商侧的额度接口
+        is ProviderSetting.AICore -> false
+        is ProviderSetting.LiteRtLocal -> false
+        is ProviderSetting.LlamaCppLocal -> false
+        is ProviderSetting.Codex -> false
+        is ProviderSetting.GeminiOAuth -> false
     }

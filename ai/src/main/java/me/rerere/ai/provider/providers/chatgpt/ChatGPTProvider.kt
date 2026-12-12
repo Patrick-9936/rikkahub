@@ -12,6 +12,7 @@ import kotlinx.serialization.json.longOrNull
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.provider.AccountCredentialProvider
 import me.rerere.ai.provider.CustomHeader
+import me.rerere.ai.provider.ImageGenerationParams
 import me.rerere.ai.provider.Modality
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
@@ -26,6 +27,7 @@ import me.rerere.ai.provider.providers.openai.ResponseAPI
 import me.rerere.ai.provider.providers.openai.ResponseProviderCapabilities
 import me.rerere.ai.provider.providers.openai.ResponsesEndpoint
 import me.rerere.ai.provider.providers.withAccountAuthenticator
+import me.rerere.ai.ui.ImageGenerationItem
 import me.rerere.ai.ui.StreamChunk
 import me.rerere.ai.ui.StreamChunkHandler
 import me.rerere.ai.ui.UIMessage
@@ -129,6 +131,13 @@ class ChatGPTProvider(
             finishReason = finish?.finishReason,
             usage = message.usage,
         )
+    }
+
+    override suspend fun generateImage(
+        providerSetting: ProviderSetting,
+        params: ImageGenerationParams,
+    ): Flow<ImageGenerationItem> {
+        error("Image generation is not supported by the ChatGPT provider")
     }
 
     private suspend fun Request.Builder.configureAuth(

@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.AccountCredentialProvider
 import me.rerere.ai.provider.CustomHeader
+import me.rerere.ai.provider.ImageGenerationParams
 import me.rerere.ai.provider.Modality
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
@@ -26,6 +27,7 @@ import me.rerere.ai.provider.providers.openai.ResponseAPI
 import me.rerere.ai.provider.providers.openai.ResponseProviderCapabilities
 import me.rerere.ai.provider.providers.openai.ResponsesEndpoint
 import me.rerere.ai.provider.providers.withAccountAuthenticator
+import me.rerere.ai.ui.ImageGenerationItem
 import me.rerere.ai.ui.StreamChunk
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.util.fetchBody
@@ -125,6 +127,13 @@ class GrokProvider(
         messages: List<UIMessage>,
         params: TextGenerationParams
     ): TextGenerationResult = responseAPI.generateText(endpoint(providerSetting, params), messages, params)
+
+    override suspend fun generateImage(
+        providerSetting: ProviderSetting,
+        params: ImageGenerationParams,
+    ): Flow<ImageGenerationItem> {
+        error("Image generation is not supported by the Grok provider")
+    }
 
     private fun endpoint(setting: ProviderSetting.Grok, params: TextGenerationParams) = ResponsesEndpoint(
         url = "$XAI_BASE_URL/responses",
