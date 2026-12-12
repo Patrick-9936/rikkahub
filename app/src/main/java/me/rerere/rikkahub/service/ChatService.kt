@@ -3130,6 +3130,27 @@ class ChatService(
         }
     }
 
+    /**
+     * Переключить закрепление разговора. Пишем целый объект через общий путь сохранения,
+     * чтобы память сессии и БД не разъехались.
+     */
+    suspend fun toggleConversationPinned(conversationId: Uuid) {
+        val conversation = conversationRepo.getConversationById(conversationId) ?: return
+        saveConversation(conversationId, conversation.copy(isPinned = !conversation.isPinned))
+    }
+
+    /**
+     * Перенести разговор к другому ассистенту. Папка принадлежит ассистенту, поэтому после
+     * переноса сбрасывается — иначе чат пропадает из списка под новым ассистентом.
+     */
+    suspend fun moveConversationToAssistant(conversationId: Uuid, assistantId: Uuid) {
+        val conversation = conversationRepo.getConversationById(conversationId) ?: return
+        saveConversation(
+            conversationId,
+            conversation.copy(assistantId = assistantId, folderId = null),
+        )
+    }
+
     /** Room write shared by explicit saves and stream snapshots. Caller holds the persistence mutex. */
     private suspend fun persistConversationSnapshot(
         conversationId: Uuid,

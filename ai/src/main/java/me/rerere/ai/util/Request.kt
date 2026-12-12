@@ -8,6 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import me.rerere.ai.provider.CustomBody
 import me.rerere.ai.provider.CustomHeader
+import me.rerere.ai.provider.ProviderSetting
 import me.rerere.common.android.Logging
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -23,6 +24,14 @@ fun List<CustomHeader>.toHeaders(): Headers {
                 add(it.name, it.value)
             }
     }.build()
+}
+
+// 提供商级别的请求头优先级最低，会被请求级别(助手/模型)的同名请求头覆盖
+fun ProviderSetting.mergeCustomHeaders(headers: List<CustomHeader> = emptyList()): Headers {
+    val providerHeaders = customHeaders.filter { header ->
+        headers.none { it.name.equals(header.name, ignoreCase = true) }
+    }
+    return (providerHeaders + headers).toHeaders()
 }
 
 fun Request.Builder.configureReferHeaders(url: String): Request.Builder {
@@ -305,4 +314,37 @@ private fun resolveLocalGeminiRef(root: JsonElement, ref: String): JsonElement? 
         current = (current as? JsonObject)?.get(segment) ?: return null
     }
     return current
+}
+
+/**
+ * 从 JsonElement 中移除或保留指定的键
+ * @param keys 要操作的键列表
+ * @param keepOnly 如果为 true，则只保留指定的键；如果为 false，则移除指定的键
+ * @return 处理后的 JsonElement
+ */
+fun JsonElement.removeElements(keys: List<String>, keepOnly: Boolean = false): JsonElement {
+    return when (this) {
+        is JsonObject -> {
+            val newContent = if (keepOnly) {
+                // 只保留指定的键（且键存在）
+                keys.mapNotNull { key ->
+                    get(key)?.let { key to it }
+                }.toMap()
+            } else {
+                // 移除指定的键
+                toMap().filterKeys { key -> key !in keys }
+            }
+
+            // 递归处理嵌套的 JsonElement
+            JsonObject(newContent.mapValues { (_, value) ->
+                value.removeElements(keys, keepOnly)
+            })
+        }
+
+        is JsonArray -> {
+            JsonArray(map { it.removeElements(keys, keepOnly) })
+        }
+
+        else -> this // 基本类型直接返回
+    }
 }
