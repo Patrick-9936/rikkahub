@@ -1075,6 +1075,7 @@ class DoctorChecks(
                     is me.rerere.ai.provider.ProviderSetting.Google -> p.apiKey.isNotBlank()
                     is me.rerere.ai.provider.ProviderSetting.Claude -> p.apiKey.isNotBlank()
                     is me.rerere.ai.provider.ProviderSetting.AICore -> p.enabled  // on-device, no API key
+                    is me.rerere.ai.provider.ProviderSetting.ChatGPT -> p.credential != null
                     // Local provider (LiteRT): usable when enabled AND at least one model has
                     // been loaded/downloaded. A disabled provider with no models is the factory
                     // default — don't count it.

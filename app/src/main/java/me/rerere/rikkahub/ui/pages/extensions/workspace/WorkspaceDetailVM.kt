@@ -30,8 +30,6 @@ import me.rerere.workspace.WorkspaceCommandResult
 import me.rerere.workspace.WorkspaceFileEntry
 import me.rerere.workspace.WorkspaceLayout
 import me.rerere.workspace.WorkspaceStorageArea
-import java.io.File
-import java.io.InputStream
 
 class WorkspaceDetailVM(
     private val id: String,
@@ -329,7 +327,7 @@ class WorkspaceDetailVM(
                 withContext(Dispatchers.IO) {
                     val listing = mutableMapOf<String, List<WorkspaceFileEntry>>()
                     suspend fun collect(path: String) {
-                        val children = repository.listFiles(id = id, area = area, path = path, limit = Int.MAX_VALUE)
+                        val children = repository.listFiles(id = id, area = area, path = path)
                         listing[path] = children
                         children.filter { it.isDirectory }.forEach { collect(it.path) }
                     }

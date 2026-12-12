@@ -101,6 +101,8 @@ import me.rerere.ui.components.RikkaConfirmDialog
 import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import androidx.compose.material3.FilledTonalIconButton
+import me.rerere.hugeicons.stroke.ArrowRight01
 
 @Composable
 fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
@@ -703,6 +705,11 @@ private fun ProviderSetting.typeName(): String = when (this) {
     is ProviderSetting.Claude -> "Claude"
     is ProviderSetting.ChatGPT -> stringResource(R.string.setting_provider_page_type_subscription, "ChatGPT")
     is ProviderSetting.Grok -> stringResource(R.string.setting_provider_page_type_subscription, "Grok")
+    is ProviderSetting.AICore -> "AICore"
+    is ProviderSetting.LiteRtLocal -> "LiteRT"
+    is ProviderSetting.LlamaCppLocal -> "llama.cpp"
+    is ProviderSetting.Codex -> "Codex"
+    is ProviderSetting.GeminiOAuth -> "Gemini (OAuth)"
 }
 
 @Composable
