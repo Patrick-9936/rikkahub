@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -79,6 +80,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Alert02
 import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.ArrowTurnBackward
@@ -134,8 +136,6 @@ import me.rerere.workspace.WorkspaceStorageArea
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 import java.io.File
-import androidx.compose.foundation.layout.consumeWindowInsets
-import me.rerere.hugeicons.stroke.Alert02
 
 private enum class WorkspaceDetailTab(
     override val icon: ImageVector,
@@ -269,23 +269,27 @@ fun WorkspaceDetailPage(id: String) {
                 contentPadding = PaddingValues(horizontal = 16.dp),
             )
 
-                1 -> WorkspaceFilesPage(
-                    state = state,
-                    isActive = pagerState.currentPage == 1,
-                    contentPadding = PaddingValues(),
-                    onSelectArea = vm::selectArea,
-                    onGoUp = vm::goUp,
-                    onToggleExpand = vm::toggleExpand,
-                    onResolveImage = { entry, area -> vm.resolveImageFile(entry, area) },
-                    onOpen = { entry ->
-                        when {
-                            entry.isDirectory -> vm.open(entry)
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) { page ->
+                when (WorkspaceDetailTab.entries[page]) {
+                    WorkspaceDetailTab.BASIC -> WorkspaceBasicPage(
+                        workspace = state.workspace,
+                        installProgress = installProgress,
+                        onInstallRootfs = { showInstallDialog = true },
+                        onToolApprovalChange = vm::setToolApproval,
+                        onShellCompatibilityModeChange = vm::setShellCompatibilityMode,
+                    )
 
                     WorkspaceDetailTab.FILES -> WorkspaceFilesPage(
                         state = state,
                         isActive = onFilesTab,
                         onSelectArea = vm::selectArea,
                         onGoUp = vm::goUp,
+                        onToggleExpand = vm::toggleExpand,
                         onResolveImage = { entry, area -> vm.resolveImageFile(entry, area) },
                         onOpen = { entry ->
                             when {
@@ -326,32 +330,33 @@ fun WorkspaceDetailPage(id: String) {
                                     }
                                 }
                             }
-                        }
-                    },
-                    onDelete = { deleteTarget = it },
-                    onBatchExport = { entries ->
-                        if (vm.prepareBatchExport(entries)) directoryExportLauncher.launch(null)
-                    },
-                    onExport = { entry ->
-                        if (entry.isDirectory) {
-                            folderExportTarget = entry
-                            folderExportLauncher.launch(null)
-                        } else {
-                            exportTarget = entry
-                            exportLauncher.launch(entry.name)
-                        }
-                    },
-                    onShare = { entry ->
-                        vm.exportToCacheFile(entry, context.cacheDir) { file ->
-                            val uri = FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                file,
-                            )
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "application/octet-stream"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        },
+                        onDelete = { deleteTarget = it },
+                        onBatchExport = { entries ->
+                            if (vm.prepareBatchExport(entries)) directoryExportLauncher.launch(null)
+                        },
+                        onExport = { entry ->
+                            if (entry.isDirectory) {
+                                folderExportTarget = entry
+                                folderExportLauncher.launch(null)
+                            } else {
+                                exportTarget = entry
+                                exportLauncher.launch(entry.name)
+                            }
+                        },
+                        onShare = { entry ->
+                            vm.exportToCacheFile(entry, context.cacheDir) { file ->
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    file,
+                                )
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/octet-stream"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, null))
                             }
                         },
                     )
@@ -403,7 +408,7 @@ fun WorkspaceDetailPage(id: String) {
             title = { Text(stringResource(R.string.workspace_detail_folder_export_progress_title, progress.folderName)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LinearProgressIndicator(
+                    LinearWavyProgressIndicator(
                         progress = { (progress.done.toFloat() / progress.total).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -610,15 +615,15 @@ private fun WorkspaceToolApprovalCard(
 
 @Composable
 private fun workspaceToolApprovalItems() = listOf(
-    "workspace_read_file" to stringResource(R.string.workspace_detail_tool_read_file),
-    "workspace_write_file" to stringResource(R.string.workspace_detail_tool_write_file),
-    "workspace_edit_file" to stringResource(R.string.workspace_detail_tool_edit_file),
-    "workspace_create_folder" to stringResource(R.string.workspace_detail_tool_create_folder),
-    "workspace_read_folder" to stringResource(R.string.workspace_detail_tool_list_files),
-    "workspace_shell" to stringResource(R.string.workspace_detail_tool_shell),
-    "workspace_run_background" to stringResource(R.string.workspace_detail_tool_run_background),
-    "workspace_background_status" to stringResource(R.string.workspace_detail_tool_background_status),
-    "workspace_background_kill" to stringResource(R.string.workspace_detail_tool_background_kill),
+    Triple("workspace_read_file", stringResource(R.string.workspace_detail_tool_read_file), HugeIcons.FileView),
+    Triple("workspace_write_file", stringResource(R.string.workspace_detail_tool_write_file), HugeIcons.PencilEdit01),
+    Triple("workspace_edit_file", stringResource(R.string.workspace_detail_tool_edit_file), HugeIcons.FileEdit),
+    Triple("workspace_create_folder", stringResource(R.string.workspace_detail_tool_create_folder), HugeIcons.Folder01),
+    Triple("workspace_read_folder", stringResource(R.string.workspace_detail_tool_list_files), HugeIcons.FolderOpen),
+    Triple("workspace_shell", stringResource(R.string.workspace_detail_tool_shell), HugeIcons.ComputerTerminal01),
+    Triple("workspace_run_background", stringResource(R.string.workspace_detail_tool_run_background), HugeIcons.Bash),
+    Triple("workspace_background_status", stringResource(R.string.workspace_detail_tool_background_status), HugeIcons.Refresh01),
+    Triple("workspace_background_kill", stringResource(R.string.workspace_detail_tool_background_kill), HugeIcons.Cancel01)
 )
 
 @Composable
@@ -783,25 +788,28 @@ private fun WorkspaceFilesPage(
             }
 
             // 文件列表排成一个分组：首尾大圆角，项与项之间留 2dp 的缝
-            itemsIndexed(state.entries, key = { _, entry -> "${state.area.name}:${entry.path}" }) { index, entry ->
+            itemsIndexed(rows, key = { _, row -> "${state.area.name}:${row.entry.path}" }) { index, row ->
                 WorkspaceFileItem(
-                    entry = entry,
+                    entry = row.entry,
+                    depth = row.depth,
+                    expanded = row.entry.path in state.expandedPaths,
                     area = state.area,
-                    shape = cardGroupItemShape(index, state.entries.size),
-                    modifier = Modifier.padding(bottom = if (index == state.entries.lastIndex) 0.dp else 2.dp),
-                    onResolveImage = { onResolveImage(entry, state.area) },
+                    shape = cardGroupItemShape(index, rows.size),
+                    modifier = Modifier.padding(bottom = if (index == rows.lastIndex) 0.dp else 2.dp),
+                    onResolveImage = { onResolveImage(row.entry, state.area) },
                     selecting = selecting,
-                    selected = entry.path in selectedPaths,
+                    selected = row.entry.path in selectedPaths,
                     onLongClick = {
                         selecting = true
-                        selectedPaths = selectedPaths + entry.path
+                        selectedPaths = selectedPaths + row.entry.path
                     },
                     onOpen = {
-                        if (selecting && !entry.isDirectory) toggleSelection(entry) else onOpen(entry)
+                        if (selecting && !row.entry.isDirectory) toggleSelection(row.entry) else onOpen(row.entry)
                     },
-                    onDelete = { onDelete(entry) },
-                    onExport = { onExport(entry) },
-                    onShare = { onShare(entry) },
+                    onToggleExpand = { onToggleExpand(row.entry) },
+                    onDelete = { onDelete(row.entry) },
+                    onExport = { onExport(row.entry) },
+                    onShare = { onShare(row.entry) },
                 )
             }
         }
@@ -847,41 +855,6 @@ private fun WorkspaceFilesPage(
             }
         }
 
-        state.error?.let { error ->
-            item {
-                ErrorCard(error)
-            }
-        }
-
-        if (!state.loading && state.entries.isEmpty() && state.error == null) {
-            item {
-                EmptyDirectoryState()
-            }
-        }
-
-        items(rows, key = { "${state.area.name}:${it.entry.path}" }) { row ->
-            WorkspaceFileCard(
-                entry = row.entry,
-                depth = row.depth,
-                expanded = row.entry.path in state.expandedPaths,
-                area = state.area,
-                onResolveImage = { onResolveImage(row.entry, state.area) },
-                selecting = selecting,
-                selected = row.entry.path in selectedPaths,
-                onToggleSelection = { toggleSelection(row.entry) },
-                onLongClick = {
-                    selecting = true
-                    selectedPaths = selectedPaths + row.entry.path
-                },
-                onOpen = {
-                    if (selecting && !row.entry.isDirectory) toggleSelection(row.entry) else onOpen(row.entry)
-                },
-                onToggleExpand = { onToggleExpand(row.entry) },
-                onDelete = { onDelete(row.entry) },
-                onExport = { onExport(row.entry) },
-                onShare = { onShare(row.entry) },
-            )
-        }
     }
 }
 
@@ -924,7 +897,25 @@ private fun WorkspacePathBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(HugeIcons.ArrowTurnBackward, contentDescription = stringResource(R.string.accessibility_navigate_up_directory))
+            FilledTonalIconButton(
+                enabled = canGoUp,
+                onClick = onGoUp,
+            ) {
+                Icon(
+                    imageVector = HugeIcons.ArrowTurnBackward,
+                    contentDescription = stringResource(R.string.accessibility_navigate_up_directory),
+                )
+            }
+            Text(
+                text = path.ifBlank { "/" },
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                // 路径太长时省略开头，当前所在的目录始终看得到
+                overflow = TextOverflow.StartEllipsis,
+            )
         }
     }
 }
@@ -1014,7 +1005,7 @@ private fun WorkspaceFileItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp + (depth * 20).dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                .padding(start = 16.dp + (depth * 20).dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (entry.isDirectory) {
@@ -1031,19 +1022,19 @@ private fun WorkspaceFileItem(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            } else if (selecting) {
-                Checkbox(checked = selected, onCheckedChange = { onToggleSelection() })
             } else {
                 Spacer(modifier = Modifier.size(28.dp))
             }
-            if (isImage) {
-                val context = LocalContext.current
-                val imageRequest = remember(imageFile, entry.updatedAt, entry.sizeBytes) {
-                    imageFile?.let {
-                        ImageRequest.Builder(context)
-                            .data(it)
-                            .memoryCacheKey("workspace:${it.absolutePath}:${entry.updatedAt}:${entry.sizeBytes}")
-                            .build()
+            when {
+                isImage -> {
+                    val context = LocalContext.current
+                    val imageRequest = remember(imageFile, entry.updatedAt, entry.sizeBytes) {
+                        imageFile?.let {
+                            ImageRequest.Builder(context)
+                                .data(it)
+                                .memoryCacheKey("workspace:${it.absolutePath}:${entry.updatedAt}:${entry.sizeBytes}")
+                                .build()
+                        }
                     }
                     Box(
                         modifier = Modifier
@@ -1105,41 +1096,15 @@ private fun WorkspaceFileItem(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (!selecting) Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(HugeIcons.MoreVertical, contentDescription = stringResource(R.string.accessibility_more_options))
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
+            if (selecting) {
+                // 和菜单按钮占一样大的位置，进出多选时行高不跳；点整行切换，勾选框自己不接收点击
+                Box(
+                    modifier = Modifier.size(48.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.common_export)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = HugeIcons.FileImport,
-                                contentDescription = null,
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onExport()
-                        },
-                    )
+                    // 目录行不能多选 (onLongClick 对目录为 null)，所以不画勾选框
                     if (!entry.isDirectory) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.common_share)) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = HugeIcons.Share08,
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onShare()
-                            },
-                        )
+                        Checkbox(checked = selected, onCheckedChange = null)
                     }
                 }
             } else {
@@ -1159,14 +1124,15 @@ private fun WorkspaceFileItem(
                                 },
                             )
                         )
-                        if (!entry.isDirectory) {
-                            add(
-                                ItemAction(
-                                    text = stringResource(R.string.common_export),
-                                    icon = HugeIcons.FileExport,
-                                    onClick = onExport,
-                                )
+                        // 文件导出为单个文档；目录走 SAF 选目标文件夹 (VM.exportFolder)
+                        add(
+                            ItemAction(
+                                text = stringResource(R.string.common_export),
+                                icon = HugeIcons.FileExport,
+                                onClick = onExport,
                             )
+                        )
+                        if (!entry.isDirectory) {
                             add(
                                 ItemAction(
                                     text = stringResource(R.string.common_share),
