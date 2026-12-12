@@ -49,6 +49,25 @@ class ConversationSession(
         }
     }
 
+    /**
+     * Атомарное обновление: чтение, применение [update] и запись идут под монитором сессии,
+     * поэтому два параллельных писателя не перетирают друг друга. [onApplied] вызывается
+     * под тем же монитором и получает предыдущее и новое состояние (нужно для сборки мусора
+     * по вложениям).
+     */
+    @Synchronized
+    fun updateState(
+        update: (Conversation) -> Conversation,
+        onApplied: (previous: Conversation, next: Conversation) -> Unit = { _, _ -> },
+    ) {
+        val current = _state.value
+        val next = update(current)
+        if (next.id != id) return
+        _state.value = next
+        initialized = true
+        onApplied(current, next)
+    }
+
     @Synchronized
     fun updateConversation(conversation: Conversation) {
         require(conversation.id == id)

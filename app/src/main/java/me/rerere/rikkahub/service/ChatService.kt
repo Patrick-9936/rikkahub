@@ -504,7 +504,7 @@ class ChatService(
         if (session.state.value.messageNodes.isEmpty()) {
             val fromDb = conversationRepo.getConversationById(conversationId) ?: return
             if (fromDb.messageNodes.isNotEmpty()) {
-                session.state.value = fromDb
+                session.updateConversation(fromDb)
             }
         }
     }
@@ -2986,7 +2986,7 @@ class ChatService(
         if (conversation.id != conversationId) return
         val session = getOrCreateSession(conversationId)
         checkFilesDelete(conversation, session.state.value)
-        session.state.value = conversation
+        session.updateConversation(conversation)
     }
 
     fun updateConversationState(conversationId: Uuid, update: (Conversation) -> Conversation) {
@@ -2995,13 +2995,8 @@ class ChatService(
         // each other). Also routes through checkFilesDelete so attached files keep
         // being garbage-collected when removed from the conversation.
         val session = getOrCreateSession(conversationId)
-        session.state.update { current ->
-            val next = update(current)
-            if (next.id != conversationId) current
-            else {
-                checkFilesDelete(next, current)
-                next
-            }
+        session.updateState(update = update) { previous, next ->
+            checkFilesDelete(next, previous)
         }
     }
 
