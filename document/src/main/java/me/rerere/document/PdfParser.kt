@@ -4,10 +4,8 @@ import me.rerere.document.pdf.PdfFile
 import me.rerere.document.pdf.PdfTextExtractor
 import java.io.File
 
-// Each page allocates a native fitz Page and StructuredText that only finalize() releases;
-// without an explicit destroy() call these pile up as native memory for as long as this pass
-// runs. MAX_PAGES also bounds a pathological or malicious PDF: a page-by-page prompt dump has
-// no use past a few hundred pages anyway, since no LLM context window holds that much text.
+// Форк ограничивает прогон: каждая страница аллоцирует нативные объекты, а в контекст
+// модели всё равно не влезет больше нескольких сотен страниц текста.
 private const val MAX_PAGES = 300
 
 object PdfParser {
@@ -17,7 +15,7 @@ object PdfParser {
         val pages = pdf.pages()
         if (pages.isEmpty()) throw IllegalStateException("No pages found in PDF")
         val result = StringBuilder()
-        pages.forEachIndexed { i, page ->
+        pages.take(MAX_PAGES).forEachIndexed { i, page ->
             result.append("---")
             result.append("Page ${i + 1}:\n")
             val text = try {
@@ -28,5 +26,6 @@ object PdfParser {
             result.append(text)
             result.appendLine()
         }
+        return result.toString()
     }
 }
