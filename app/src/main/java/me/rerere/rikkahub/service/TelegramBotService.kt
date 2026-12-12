@@ -97,8 +97,15 @@ class TelegramBotService : Service() {
      * for the same chat must NOT interleave. Built-in slash commands skip this mutex
      * entirely so /stop and /new run the moment they arrive.
      */
-    private val chatMutexes = java.util.concurrent.ConcurrentHashMap<Long, Mutex>()
-    internal fun mutexFor(chatId: Long): Mutex = chatMutexes.getOrPut(chatId) { Mutex() }
+    private val chatMutexes = object : java.util.LinkedHashMap<Long, Mutex>(16, 0.75f, true) {
+        // FGS 活多久就会遇到多少 chat；淘汰只是让同一个 chat 下次重新建一把锁，
+        // 不影响“同一时刻只有一把锁在处理该 chat”的不变量。
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Mutex>?): Boolean =
+            size > MAX_CHAT_MUTEXES
+    }
+    internal fun mutexFor(chatId: Long): Mutex = synchronized(chatMutexes) {
+        chatMutexes.getOrPut(chatId) { Mutex() }
+    }
 
     /**
      * Per-toolCallId mutex used to serialise inline-keyboard tap callbacks for the SAME
@@ -107,9 +114,13 @@ class TelegramBotService : Service() {
      * (a snapshot read) and both call handleToolApproval; the second cancel()
      * interrupts the first's resume coroutine and the recorded scope can flip silently.
      */
-    private val approvalMutexes = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    private val approvalMutexes = object : java.util.LinkedHashMap<String, Mutex>(16, 0.75f, true) {
+        // 正常路径在 acted-on 时 remove，这里只是给没有走到那一步的请求兜底
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Mutex>?): Boolean =
+            size > MAX_APPROVAL_MUTEXES
+    }
     private fun approvalMutexFor(toolCallId: String): Mutex =
-        approvalMutexes.getOrPut(toolCallId) { Mutex() }
+        synchronized(approvalMutexes) { approvalMutexes.getOrPut(toolCallId) { Mutex() } }
 
     /**
      * Tracks the active handleLlmTurn coroutine per chat so /stop and /new can cancel it
@@ -1919,7 +1930,7 @@ class TelegramBotService : Service() {
             ApprovalPromptRegistry.clear(toolCallId)
             // Drop the per-toolCallId mutex once we've acted on it. Successive taps would
             // hit the isPending early-out anyway, but no need to keep the entry around.
-            approvalMutexes.remove(toolCallId)
+            synchronized(approvalMutexes) { approvalMutexes.remove(toolCallId) }
         }
         android.util.Log.i(TAG, "cb:${cq.callbackQueryId} END after ${System.currentTimeMillis() - cbStartMs} ms")
     }
@@ -1928,6 +1939,10 @@ class TelegramBotService : Service() {
         const val TAG = "TelegramBotService"
         const val CHANNEL_ID = "rikkahub_telegram_bot"
         const val NOTIF_ID = 0xA1B2
+
+        // 每个 chat / 每个 toolCall 一把锁的上限：服务长期驻留，锁表必须有界
+        private const val MAX_CHAT_MUTEXES = 64
+        private const val MAX_APPROVAL_MUTEXES = 128
 
         // Telegram's HARD per-message limit is 4096. We chunk at 3500 (was 4000) because
         // chunks are markdown-rendered to HTML downstream and the rendered HTML can be
@@ -2128,6 +2143,11 @@ class TelegramBotService : Service() {
                 val cutoff = System.currentTimeMillis() - ttlMs
                 synchronized(list) {
                     list.removeAll { (_, ts) -> ts < cutoff }
+                    // 清空之后把 key 也摘掉：否则长跑的服务会按聊过天的 chat 数无限攒空列表
+                    if (list.isEmpty()) {
+                        byChat.remove(chatId, list)
+                        return emptyList()
+                    }
                     return list.toList()
                 }
             }

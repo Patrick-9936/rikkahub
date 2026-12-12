@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import kotlinx.coroutines.CancellationException
@@ -93,12 +94,21 @@ private fun createSettingsDataStore(context: Context): DataStore<Preferences> {
 class SettingsStore internal constructor(
     private val dataStore: DataStore<Preferences>,
     scope: CoroutineScope,
+    /** 设置文件的路径，读盘失败时用来留一份原始文件，见 [backupUnreadableSettings]。 */
+    private val file: File? = null,
 ) {
-    constructor(context: Context, scope: AppScope) : this(context.settingsStore, scope)
+    constructor(context: Context, scope: AppScope) : this(
+        context.settingsStore,
+        scope,
+        context.preferencesDataStoreFile(SETTINGS_STORE_NAME),
+    )
 
     companion object {
         // 版本号
         val VERSION = intPreferencesKey("data_version")
+
+        // 读盘失败、退回默认设置的时间；UI 提示“设置已重置”后由 acknowledgeRecovery 清掉
+        val SETTINGS_RECOVERY_AT = longPreferencesKey("settings_recovery_at")
 
         // UI设置
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
@@ -247,20 +257,60 @@ class SettingsStore internal constructor(
     private var persisted: Settings? = null
     private val persistMutex = Mutex()
 
+    /** 读盘失败、退回默认设置的时间，本进程内有效；跨进程由 [SETTINGS_RECOVERY_AT] 保存。 */
+    private val recoveredAt = MutableStateFlow<Long?>(null)
+
+    /**
+     * 非 null 表示设置曾经读不出来、已经退回默认值，用户还没确认过；UI 据此提示“设置已重置”，
+     * 提示展示后调用 [acknowledgeRecovery]。
+     */
+    val settingsRecoveryFlow: StateFlow<Long?> = recoveredAt.asStateFlow()
+
     init {
         // 整份设置的 JSON 解码很重，不能放在主线程
         scope.launch(Dispatchers.Default) {
-            state.value = try {
-                preferencesFlow.first().toSettings().normalized()
+            try {
+                val preferences = preferencesFlow.first()
+                // 上一次启动留下的“已重置”标记：用户还没确认过就继续提示
+                recoveredAt.value = preferences[SETTINGS_RECOVERY_AT]
+                state.value = preferences.toSettings().normalized()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                // 读不出设置就不能带着占位值继续运行：界面上是一份默认设置，而任何修改都落不了盘
-                Log.e(TAG, "Failed to load settings", e)
-                Runtime.getRuntime().halt(1)
-                throw e
+                // 读不出设置不能杀掉进程：那样用户只会看到一次没有原因的冷启动，也没有恢复入口。
+                // 留一份原文件用于抢救，随后退回默认设置继续运行（awaitLoaded 也才会返回）。
+                // 这里的解码错误不会走 DataStore 的 corruptionHandler —— 那是 protobuf 层的。
+                Log.e(TAG, "Failed to load settings, falling back to defaults", e)
+                backupUnreadableSettings()
+                // 先把默认设置公布出去，awaitLoaded 的调用方才不会跟着卡住
+                state.value = Settings().normalized()
+                markRecovered()
             }
         }
+    }
+
+    /** 读盘失败时把原始文件留一份（和 corruptionHandler 的命名一致，便于一起排查/抢救）。 */
+    private fun backupUnreadableSettings() {
+        val source = file ?: return
+        if (!source.exists()) return
+        val target = File(source.parentFile, "${source.name}.corrupt-${System.currentTimeMillis()}")
+        runCatching { source.copyTo(target) }
+            .onSuccess { Log.w(TAG, "Unreadable settings backed up to ${target.name}") }
+            .onFailure { Log.e(TAG, "Failed to back up unreadable settings file", it) }
+    }
+
+    /** 标记“设置已重置”。落盘失败也不影响本次运行，内存里的标记仍然有效。 */
+    private suspend fun markRecovered() {
+        val now = System.currentTimeMillis()
+        recoveredAt.value = now
+        runCatching { dataStore.edit { it[SETTINGS_RECOVERY_AT] = now } }
+            .onFailure { Log.w(TAG, "Failed to persist settings recovery mark", it) }
+    }
+
+    /** 用户已经看到“设置已重置”的提示后调用，清掉标记。 */
+    suspend fun acknowledgeRecovery() {
+        recoveredAt.value = null
+        dataStore.edit { it.remove(SETTINGS_RECOVERY_AT) }
     }
 
     // 启动次数每次启动都会变，不放进 Settings，否则刚进入应用所有读取设置的界面就要重组一遍

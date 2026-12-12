@@ -20,6 +20,9 @@ internal class PendingRestore(
 ) {
     private val pending get() = File(root, "pending")
 
+    /** 有已经发布、等下次启动安装的恢复。只做目录判断，不碰文件内容。 */
+    internal val hasPending: Boolean get() = pending.isDirectory
+
     fun createStagingDirectory(): File {
         check(!pending.exists()) { "A backup restore is already pending. Restart the app first." }
         check(root.isDirectory || root.mkdirs()) { "Cannot create backup staging directory" }

@@ -8,10 +8,9 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.db.entity.ScheduledJobRunEntity
 import me.rerere.rikkahub.data.repository.ScheduledJobRepository
 import me.rerere.rikkahub.data.repository.ScheduledJobRunRepository
@@ -30,7 +29,9 @@ class CronBootReceiver : BroadcastReceiver(), KoinComponent {
     private val repo: ScheduledJobRepository by inject()
     private val runRepo: ScheduledJobRunRepository by inject()
     private val telegramPrefs: me.rerere.rikkahub.data.telegram.TelegramBotPreferences by inject()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // 复用进程级 scope：接收器实例只活几秒，这里启动的工作不该跟着实例失去归属
+    private val scope: AppScope by inject()
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
@@ -38,7 +39,7 @@ class CronBootReceiver : BroadcastReceiver(), KoinComponent {
             action != Intent.ACTION_MY_PACKAGE_REPLACED &&
             action != "android.intent.action.QUICKBOOT_POWERON") return
         val pending = goAsync()
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             try {
                 sweepStrandedRunRows(context)
                 applyCatchupAndSchedule(context)

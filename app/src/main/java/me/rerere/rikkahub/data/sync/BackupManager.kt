@@ -201,6 +201,12 @@ class BackupManager(
             filesDir = context.filesDir,
         )
 
+        /**
+         * 只做一次目录判断，不读不写：普通启动没有挂起的恢复，不该为了 applyPendingRestore
+         * 去阻塞主线程。调用方只在返回 true 时才需要同步执行恢复。
+         */
+        fun hasPendingRestore(context: Context): Boolean = pendingRestore(context).hasPending
+
         /** Must finish before Koin, Room, SettingsStore or any background consumers are initialized. */
         suspend fun applyPendingRestore(context: Context, json: Json): Boolean = withContext(Dispatchers.IO) {
             pendingRestore(context).apply { settingsJson ->

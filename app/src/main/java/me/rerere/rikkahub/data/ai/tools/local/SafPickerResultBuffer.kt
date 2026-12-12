@@ -30,4 +30,9 @@ class SafPickerResultBuffer {
     fun complete(requestId: String, result: SafPickerResult) {
         pending.remove(requestId)?.complete(result)
     }
+
+    /** 请求被放弃（工具被取消 / 宿主页结束）时清掉登记项，见 [CameraResultBuffer.cancel]。 */
+    fun cancel(requestId: String) {
+        pending.remove(requestId)?.complete(SafPickerResult.Cancelled)
+    }
 }

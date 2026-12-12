@@ -3,6 +3,7 @@ package me.rerere.rikkahub.ui.pages.backup.tabs
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -115,6 +116,15 @@ fun WebDavTab(
                     placeholder = { Text("https://example.com/dav") },
                     singleLine = true
                 )
+                // http:// is still allowed (LAN / self-hosted servers), but the Basic-auth
+                // credentials travel in clear text on every request — say so plainly.
+                if (webDavConfig.url.trim().startsWith("http://", ignoreCase = true)) {
+                    Text(
+                        text = stringResource(R.string.backup_page_webdav_insecure_http_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
             formItem(
                 headlineContent = { Text(stringResource(R.string.backup_page_username)) },

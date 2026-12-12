@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
+import android.util.Log
 import android.webkit.MimeTypeMap
 import kotlinx.coroutines.runBlocking
 import me.rerere.rikkahub.R
@@ -16,6 +17,7 @@ import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import me.rerere.workspace.WorkspaceManager
 import org.koin.core.context.GlobalContext
 import java.io.File
+import java.io.FileNotFoundException
 
 /**
  * 通过 Storage Access Framework 将 workspace 的 files 目录暴露给系统文件管理器。
@@ -64,21 +66,26 @@ class WorkspaceDocumentsProvider : DocumentsProvider() {
 
     override fun queryDocument(documentId: String, projection: Array<String>?): Cursor {
         val cursor = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
-        val target = parseDocId(documentId)
-        if (target.isRoot) {
-            cursor.newRow().apply {
-                add(Document.COLUMN_DOCUMENT_ID, ROOT_DOC_ID)
-                add(Document.COLUMN_DISPLAY_NAME, context?.getString(R.string.app_name))
-                add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR)
-                add(Document.COLUMN_FLAGS, 0)
-                add(Document.COLUMN_SIZE, null)
-                add(Document.COLUMN_LAST_MODIFIED, null)
+        try {
+            val target = parseDocId(documentId)
+            if (target.isRoot) {
+                cursor.newRow().apply {
+                    add(Document.COLUMN_DOCUMENT_ID, ROOT_DOC_ID)
+                    add(Document.COLUMN_DISPLAY_NAME, context?.getString(R.string.app_name))
+                    add(Document.COLUMN_MIME_TYPE, Document.MIME_TYPE_DIR)
+                    add(Document.COLUMN_FLAGS, 0)
+                    add(Document.COLUMN_SIZE, null)
+                    add(Document.COLUMN_LAST_MODIFIED, null)
+                }
+            } else {
+                val file = resolveFile(target.root, target.relPath)
+                if (file.exists()) {
+                    addFileRow(cursor, target.root, file)
+                }
             }
-        } else {
-            val file = resolveFile(target.root, target.relPath)
-            if (file.exists()) {
-                addFileRow(cursor, target.root, file)
-            }
+        } catch (e: Exception) {
+            // 无效 documentId 不该让 Binder 调用抛异常把进程带走
+            Log.w(TAG, "queryDocument($documentId) failed", e)
         }
         return cursor
     }
@@ -89,22 +96,26 @@ class WorkspaceDocumentsProvider : DocumentsProvider() {
         sortOrder: String?,
     ): Cursor {
         val cursor = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
-        val parent = parseDocId(parentDocumentId)
-        if (parent.isRoot) {
-            // 顶层：列出所有 workspace
-            for (ws in allWorkspaces()) {
-                val dir = manager().filesDir(ws.root).also { it.mkdirs() }
-                addFileRow(cursor, ws.root, dir)
+        try {
+            val parent = parseDocId(parentDocumentId)
+            if (parent.isRoot) {
+                // 顶层：列出所有 workspace
+                for (ws in allWorkspaces()) {
+                    val dir = manager().filesDir(ws.root).also { it.mkdirs() }
+                    addFileRow(cursor, ws.root, dir)
+                }
+            } else {
+                val dir = resolveFile(parent.root, parent.relPath)
+                if (dir.isDirectory) {
+                    dir.listFiles()
+                        .orEmpty()
+                        .filter { !it.name.startsWith(".l2s.") }
+                        .sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() })
+                        .forEach { addFileRow(cursor, parent.root, it) }
+                }
             }
-        } else {
-            val dir = resolveFile(parent.root, parent.relPath)
-            if (dir.isDirectory) {
-                dir.listFiles()
-                    .orEmpty()
-                    .filter { !it.name.startsWith(".l2s.") }
-                    .sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() })
-                    .forEach { addFileRow(cursor, parent.root, it) }
-            }
+        } catch (e: Exception) {
+            Log.w(TAG, "queryChildDocuments($parentDocumentId) failed", e)
         }
         return cursor
     }
@@ -114,113 +125,172 @@ class WorkspaceDocumentsProvider : DocumentsProvider() {
         mode: String,
         signal: CancellationSignal?,
     ): ParcelFileDescriptor {
-        val target = parseDocId(documentId)
-        require(!target.isRoot) { "Cannot open root as a document" }
-        val file = resolveFile(target.root, target.relPath)
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+        // openDocument 的契约只允许抛 FileNotFoundException，其它异常会直接冒到 Binder 调用方
+        val target = try {
+            parseDocId(documentId)
+        } catch (e: Exception) {
+            Log.w(TAG, "openDocument($documentId): invalid documentId", e)
+            throw FileNotFoundException("Invalid documentId: $documentId")
+        }
+        if (target.isRoot) throw FileNotFoundException("Cannot open root as a document")
+        val file = try {
+            resolveFile(target.root, target.relPath)
+        } catch (e: Exception) {
+            Log.w(TAG, "openDocument($documentId): cannot resolve file", e)
+            throw FileNotFoundException("Cannot open $documentId")
+        }
+        val permissions = try {
+            ParcelFileDescriptor.parseMode(mode)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "openDocument($documentId): unsupported mode $mode", e)
+            throw FileNotFoundException("Unsupported mode: $mode")
+        }
+        return ParcelFileDescriptor.open(file, permissions)
     }
 
     override fun createDocument(
         parentDocumentId: String,
         mimeType: String,
         displayName: String,
-    ): String {
-        val parent = parseDocId(parentDocumentId)
-        require(!parent.isRoot) { "Cannot create document at root" }
-        manager().ensureWorkspace(parent.root)
-        val parentDir = resolveFile(parent.root, parent.relPath)
-        require(parentDir.isDirectory) { "Parent is not a directory" }
-        val target = uniqueChild(parentDir, displayName)
-        if (mimeType == Document.MIME_TYPE_DIR) {
-            require(target.mkdir()) { "Failed to create directory: $displayName" }
-        } else {
-            require(target.createNewFile()) { "Failed to create file: $displayName" }
+    ): String? {
+        return try {
+            val parent = parseDocId(parentDocumentId)
+            if (parent.isRoot) throw FileNotFoundException("Cannot create document at root")
+            manager().ensureWorkspace(parent.root)
+            val parentDir = resolveFile(parent.root, parent.relPath)
+            if (!parentDir.isDirectory) throw FileNotFoundException("Parent is not a directory")
+            val target = uniqueChild(parentDir, displayName)
+            val created = if (mimeType == Document.MIME_TYPE_DIR) {
+                target.mkdir()
+            } else {
+                target.createNewFile()
+            }
+            if (!created) throw FileNotFoundException("Failed to create: $displayName")
+            notifyChange(parentDocumentId)
+            buildDocId(parent.root, relPathOf(parent.root, target))
+        } catch (e: Exception) {
+            Log.w(TAG, "createDocument($parentDocumentId, $displayName) failed", e)
+            null
         }
-        notifyChange(parentDocumentId)
-        return buildDocId(parent.root, relPathOf(parent.root, target))
     }
 
     override fun deleteDocument(documentId: String) {
-        val target = parseDocId(documentId)
-        require(!target.isRoot && target.relPath.isNotEmpty()) { "Cannot delete this document" }
-        val file = resolveFile(target.root, target.relPath)
-        val ok = if (file.isDirectory) file.deleteRecursively() else file.delete()
-        require(ok) { "Failed to delete: $documentId" }
-        notifyChange(buildDocId(target.root, target.relPath.substringBeforeLast('/', "")))
-    }
-
-    override fun renameDocument(documentId: String, displayName: String): String {
-        val target = parseDocId(documentId)
-        require(!target.isRoot && target.relPath.isNotEmpty()) { "Cannot rename this document" }
-        val file = resolveFile(target.root, target.relPath)
-        val dest = File(file.parentFile, displayName.replace('/', '_'))
-        require(!dest.exists()) { "Target already exists: $displayName" }
-        require(file.renameTo(dest)) { "Failed to rename: $documentId" }
-        notifyChange(buildDocId(target.root, target.relPath.substringBeforeLast('/', "")))
-        return buildDocId(target.root, relPathOf(target.root, dest))
-    }
-
-    override fun copyDocument(sourceDocumentId: String, targetParentDocumentId: String): String {
-        val source = parseDocId(sourceDocumentId)
-        val targetParent = parseDocId(targetParentDocumentId)
-        require(!source.isRoot && source.relPath.isNotEmpty()) { "Cannot copy this document" }
-        require(!targetParent.isRoot) { "Cannot copy to root" }
-        val srcFile = resolveFile(source.root, source.relPath)
-        val destDir = resolveFile(targetParent.root, targetParent.relPath)
-        require(destDir.isDirectory) { "Target is not a directory" }
-        val dest = uniqueChild(destDir, srcFile.name)
-        // 防止把目录复制到自身内部
-        require(!dest.canonicalPath.startsWith(srcFile.canonicalPath + File.separator)) {
-            "Cannot copy a directory into itself"
+        try {
+            val target = parseDocId(documentId)
+            if (target.isRoot || target.relPath.isEmpty()) {
+                Log.w(TAG, "deleteDocument($documentId): refusing to delete this document")
+                return
+            }
+            val file = resolveFile(target.root, target.relPath)
+            val ok = if (file.isDirectory) file.deleteRecursively() else file.delete()
+            if (!ok) {
+                Log.w(TAG, "deleteDocument($documentId): filesystem refused")
+                return
+            }
+            notifyChange(buildDocId(target.root, target.relPath.substringBeforeLast('/', "")))
+        } catch (e: Exception) {
+            Log.w(TAG, "deleteDocument($documentId) failed", e)
         }
-        require(srcFile.copyRecursively(dest)) { "Failed to copy: $sourceDocumentId" }
-        notifyChange(targetParentDocumentId)
-        return buildDocId(targetParent.root, relPathOf(targetParent.root, dest))
+    }
+
+    override fun renameDocument(documentId: String, displayName: String): String? {
+        return try {
+            val target = parseDocId(documentId)
+            if (target.isRoot || target.relPath.isEmpty()) {
+                throw FileNotFoundException("Cannot rename this document")
+            }
+            val file = resolveFile(target.root, target.relPath)
+            val dest = File(file.parentFile, displayName.replace('/', '_'))
+            if (dest.exists()) throw FileNotFoundException("Target already exists: $displayName")
+            if (!file.renameTo(dest)) throw FileNotFoundException("Failed to rename: $documentId")
+            notifyChange(buildDocId(target.root, target.relPath.substringBeforeLast('/', "")))
+            buildDocId(target.root, relPathOf(target.root, dest))
+        } catch (e: Exception) {
+            // 文件管理器给重名/只读/大小写不敏感文件系统都会走到这里，返回 null 让它显示失败
+            Log.w(TAG, "renameDocument($documentId -> $displayName) failed", e)
+            null
+        }
+    }
+
+    override fun copyDocument(sourceDocumentId: String, targetParentDocumentId: String): String? {
+        return try {
+            val source = parseDocId(sourceDocumentId)
+            val targetParent = parseDocId(targetParentDocumentId)
+            if (source.isRoot || source.relPath.isEmpty()) throw FileNotFoundException("Cannot copy this document")
+            if (targetParent.isRoot) throw FileNotFoundException("Cannot copy to root")
+            val srcFile = resolveFile(source.root, source.relPath)
+            val destDir = resolveFile(targetParent.root, targetParent.relPath)
+            if (!destDir.isDirectory) throw FileNotFoundException("Target is not a directory")
+            val dest = uniqueChild(destDir, srcFile.name)
+            // 防止把目录复制到自身内部
+            if (dest.canonicalPath.startsWith(srcFile.canonicalPath + File.separator)) {
+                throw FileNotFoundException("Cannot copy a directory into itself")
+            }
+            if (!srcFile.copyRecursively(dest)) throw FileNotFoundException("Failed to copy: $sourceDocumentId")
+            notifyChange(targetParentDocumentId)
+            buildDocId(targetParent.root, relPathOf(targetParent.root, dest))
+        } catch (e: Exception) {
+            Log.w(TAG, "copyDocument($sourceDocumentId) failed", e)
+            null
+        }
     }
 
     override fun moveDocument(
         sourceDocumentId: String,
         sourceParentDocumentId: String?,
         targetParentDocumentId: String,
-    ): String {
-        val source = parseDocId(sourceDocumentId)
-        val targetParent = parseDocId(targetParentDocumentId)
-        require(!source.isRoot && source.relPath.isNotEmpty()) { "Cannot move this document" }
-        require(!targetParent.isRoot) { "Cannot move to root" }
-        val srcFile = resolveFile(source.root, source.relPath)
-        val destDir = resolveFile(targetParent.root, targetParent.relPath)
-        require(destDir.isDirectory) { "Target is not a directory" }
-        val dest = uniqueChild(destDir, srcFile.name)
-        // 防止把目录移动到自身内部
-        require(!dest.canonicalPath.startsWith(srcFile.canonicalPath + File.separator)) {
-            "Cannot move a directory into itself"
-        }
-        if (!srcFile.renameTo(dest)) {
-            // 所有 workspace 都在应用私有目录下，renameTo 一般可行；失败则回退为复制+删除
-            require(srcFile.copyRecursively(dest)) { "Failed to move: $sourceDocumentId" }
-            require(if (srcFile.isDirectory) srcFile.deleteRecursively() else srcFile.delete()) {
-                "Failed to remove source after move: $sourceDocumentId"
+    ): String? {
+        return try {
+            val source = parseDocId(sourceDocumentId)
+            val targetParent = parseDocId(targetParentDocumentId)
+            if (source.isRoot || source.relPath.isEmpty()) throw FileNotFoundException("Cannot move this document")
+            if (targetParent.isRoot) throw FileNotFoundException("Cannot move to root")
+            val srcFile = resolveFile(source.root, source.relPath)
+            val destDir = resolveFile(targetParent.root, targetParent.relPath)
+            if (!destDir.isDirectory) throw FileNotFoundException("Target is not a directory")
+            val dest = uniqueChild(destDir, srcFile.name)
+            // 防止把目录移动到自身内部
+            if (dest.canonicalPath.startsWith(srcFile.canonicalPath + File.separator)) {
+                throw FileNotFoundException("Cannot move a directory into itself")
             }
+            if (!srcFile.renameTo(dest)) {
+                // 所有 workspace 都在应用私有目录下，renameTo 一般可行；失败则回退为复制+删除
+                if (!srcFile.copyRecursively(dest)) throw FileNotFoundException("Failed to move: $sourceDocumentId")
+                val removed = if (srcFile.isDirectory) srcFile.deleteRecursively() else srcFile.delete()
+                if (!removed) throw FileNotFoundException("Failed to remove source after move: $sourceDocumentId")
+            }
+            notifyChange(buildDocId(source.root, source.relPath.substringBeforeLast('/', "")))
+            notifyChange(targetParentDocumentId)
+            buildDocId(targetParent.root, relPathOf(targetParent.root, dest))
+        } catch (e: Exception) {
+            Log.w(TAG, "moveDocument($sourceDocumentId) failed", e)
+            null
         }
-        notifyChange(buildDocId(source.root, source.relPath.substringBeforeLast('/', "")))
-        notifyChange(targetParentDocumentId)
-        return buildDocId(targetParent.root, relPathOf(targetParent.root, dest))
     }
 
     override fun getDocumentType(documentId: String): String {
-        val target = parseDocId(documentId)
-        if (target.isRoot) return Document.MIME_TYPE_DIR
-        return mimeOf(resolveFile(target.root, target.relPath))
+        return try {
+            val target = parseDocId(documentId)
+            if (target.isRoot) Document.MIME_TYPE_DIR else mimeOf(resolveFile(target.root, target.relPath))
+        } catch (e: Exception) {
+            Log.w(TAG, "getDocumentType($documentId) failed", e)
+            "application/octet-stream"
+        }
     }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean {
-        val parent = parseDocId(parentDocumentId)
-        val child = parseDocId(documentId)
-        if (child.isRoot) return false
-        if (parent.isRoot) return true
-        if (parent.root != child.root) return false
-        if (parent.relPath.isEmpty()) return true
-        return child.relPath == parent.relPath || child.relPath.startsWith(parent.relPath + "/")
+        return try {
+            val parent = parseDocId(parentDocumentId)
+            val child = parseDocId(documentId)
+            if (child.isRoot) return false
+            if (parent.isRoot) return true
+            if (parent.root != child.root) return false
+            if (parent.relPath.isEmpty()) return true
+            child.relPath == parent.relPath || child.relPath.startsWith(parent.relPath + "/")
+        } catch (e: Exception) {
+            Log.w(TAG, "isChildDocument($parentDocumentId, $documentId) failed", e)
+            false
+        }
     }
 
     // --- helpers ---
@@ -339,6 +409,7 @@ class WorkspaceDocumentsProvider : DocumentsProvider() {
     )
 
     companion object {
+        private const val TAG = "WorkspaceDocsProvider"
         private const val ROOT_ID = "rikkahub_workspaces"
         private const val ROOT_DOC_ID = "root"
         private const val DOC_PREFIX = "ws/"

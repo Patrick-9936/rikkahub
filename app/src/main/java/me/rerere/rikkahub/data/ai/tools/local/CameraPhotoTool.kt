@@ -98,7 +98,12 @@ fun cameraPhotoTool(context: Context, buffer: CameraResultBuffer): Tool = Tool(
         }
         context.startActivity(intent)
 
-        val captureUri = withTimeoutOrNull(300_000L) { deferred.await() }
+        // 工具被取消（生成中断 / turn 结束）时 finally 里也要清掉登记项，否则它会一直挂着
+        val captureUri = try {
+            withTimeoutOrNull(300_000L) { deferred.await() }
+        } finally {
+            buffer.cancel(requestId)
+        }
         if (captureUri == null) {
             buffer.complete(requestId, null)
             // Roll back the pending MediaStore row so it doesn't show up as a 0-byte file.

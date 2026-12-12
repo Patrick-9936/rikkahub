@@ -3,7 +3,14 @@ package me.rerere.rikkahub.skills
 import me.rerere.rikkahub.data.skills.SkillFrontmatterParser
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.data.skills.SkillMetadata
+import me.rerere.rikkahub.data.ai.net.hostIsBlockedLiteral
+import me.rerere.rikkahub.data.ai.net.isBlockedTarget
+import me.rerere.rikkahub.data.ai.net.withEgressGuard
+import me.rerere.rikkahub.data.ai.tools.local.readBounded
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.contentOrNull
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.InetAddress
@@ -32,17 +39,26 @@ interface SkillSaver {
  *    `{"hermes_skill":` or `{"name": "...", "schema_version":` envelope. Body is
  *    transformed: title → name, prompt + steps → markdown body, tool aliases mapped.
  *
- * URL guard: only http(s), no loopback, no `localhost`, no `0.0.0.0`, no IPv4-mapped IPv6.
- * Mirrors the McpUrlGuard pattern from Phase 10. Headless context is irrelevant here
- * (this is always a user-driven action).
+ * URL guard: only http(s); no loopback, `localhost`, `0.0.0.0` or private literal IP; and a
+ * hostname that resolves into loopback / RFC1918 / link-local / CGNAT / IPv6 unique-local
+ * space is refused by the shared `GuardedDns` before the socket opens (on every hop).
+ * Mirrors the WebFetch / McpUrlGuard pattern.
  *
  * Source URL is persisted as `source-url:` in the saved skill's frontmatter so the user
  * can audit where each skill came from in Settings.
  */
 class SkillUrlImporter(
     private val skillManager: SkillSaver,
-    private val httpClient: OkHttpClient = defaultClient(),
+    httpClient: OkHttpClient = defaultClient(),
 ) {
+    /**
+     * Same egress guard every other outbound tool request goes through:
+     * `me.rerere.rikkahub.data.ai.net.GuardedDns` refuses a hostname that resolves into
+     * loopback, RFC1918, link-local, CGNAT or IPv6 unique-local space on every hop
+     * (including redirects), a network interceptor covers IP-literal hosts, and its
+     * callTimeout caps the whole call at 30 s.
+     */
+    private val guardedClient: OkHttpClient = httpClient.withEgressGuard()
 
     /** Convenience constructor for production wiring — bridges the SkillManager. */
     constructor(skillManager: SkillManager) : this(skillManager.asSaver())
@@ -57,6 +73,16 @@ class SkillUrlImporter(
     suspend fun importFromUrl(url: String, overrideName: String? = null): Result {
         val urlCheck = checkUrl(url)
         if (urlCheck != null) return Result.Err(urlCheck.first, urlCheck.second)
+        // checkUrl only inspects the literal string; a public-looking hostname can still
+        // resolve into 192.168/10/127/::1 space. Resolve once here for a clear error code —
+        // the guarded client re-checks at connect time, which is what actually protects the
+        // socket and every redirect hop.
+        if (!resolvesToPublicAddress(url)) {
+            return Result.Err(
+                "private_host_rejected",
+                "host resolves to a private / non-routable address",
+            )
+        }
 
         val raw = try {
             fetch(url)
@@ -65,6 +91,21 @@ class SkillUrlImporter(
         }
         return importFromText(raw, sourceLabel = url, overrideName = overrideName)
     }
+
+    /**
+     * True when the initial host does not resolve into private / non-routable space. A
+     * resolution failure counts as "not private" — [fetch] reports the honest network error
+     * instead of a misleading SSRF rejection.
+     */
+    private suspend fun resolvesToPublicAddress(url: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val host = runCatching { URI(url).host?.removePrefix("[")?.removeSuffix("]") }
+                .getOrNull()
+                ?: return@withContext false
+            runCatching { Dns.SYSTEM.lookup(host) }
+                .map { addresses -> addresses.none { it.isBlockedTarget() } }
+                .getOrDefault(true)
+        }
 
     /**
      * Install a skill from raw text the LLM already has in hand. Same format-detect +
@@ -156,11 +197,17 @@ class SkillUrlImporter(
             .header("User-Agent", "rikkahub-agent/skill-importer")
             .header("Accept", "text/markdown, text/plain, application/json, */*")
             .build()
-        httpClient.newCall(req).execute().use { resp ->
+        guardedClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
                 throw RuntimeException("HTTP ${resp.code}")
             }
-            return resp.body.string()
+            // Bounded read: resp.body.string() would buffer an arbitrarily large body. One
+            // byte past the cap is enough to reject it.
+            val (bytes, truncated) = readBounded(resp.body.byteStream(), MAX_BODY_BYTES)
+            if (truncated) {
+                throw RuntimeException("skill body exceeds ${MAX_BODY_BYTES / 1024}KB cap")
+            }
+            return bytes.decodeToString()
         }
     }
 
@@ -308,7 +355,17 @@ class SkillUrlImporter(
             return "unsupported_url_scheme" to "only http(s) URLs are accepted, got '$scheme'"
         }
         val host = uri.host ?: return "invalid_url" to "missing host"
-        if (isLoopback(host)) return "loopback_host_rejected" to "loopback / non-routable hosts are not allowed for skill imports"
+        // java.net.URI keeps the square brackets around an IPv6 literal.
+        val bareHost = host.removePrefix("[").removeSuffix("]")
+        if (isLoopback(bareHost)) {
+            return "loopback_host_rejected" to "loopback / non-routable hosts are not allowed for skill imports"
+        }
+        // A hostname is resolved by GuardedDns at connect time, so a name that answers with a
+        // private address is refused before the socket opens. An IP literal never reaches the
+        // Dns wrapper (OkHttp short-circuits the parse), so refuse it here.
+        if (hostIsBlockedLiteral(bareHost)) {
+            return "private_host_rejected" to "private / non-routable addresses are not allowed for skill imports"
+        }
         return null
     }
 

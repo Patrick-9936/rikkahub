@@ -52,9 +52,18 @@ class KeyboardApiClient(private val context: Context) {
         data class Err(val failure: Failure) : Result<Nothing>
     }
 
-    private val lock = Mutex()
+    // 绑定状态只在 [stateLock] 同步块里改：ServiceConnection 的回调跑在主线程，那里不能去等
+    // 挂起锁（[handshakeLock] 会被最长 5 秒的 AIDL connect() 持有），否则就是一次 ANR。
+    private val stateLock = Any()
+    private val handshakeLock = Mutex()
+
+    @Volatile
     private var binder: IKeyboardApi? = null
+
+    @Volatile
     private var token: String? = null
+
+    @Volatile
     private var connection: ServiceConnection? = null
 
     @Volatile
@@ -162,28 +171,27 @@ class KeyboardApiClient(private val context: Context) {
         return if (value != null) Result.Ok(value) else Result.Err(Failure.OPERATION_FAILED)
     }
 
-    private suspend fun ensureToken(api: IKeyboardApi, force: Boolean): String? = lock.withLock {
+    private suspend fun ensureToken(api: IKeyboardApi, force: Boolean): String? = handshakeLock.withLock {
         if (!force) token?.let { return it }
         val fresh = withTimeoutOrNull(CALL_TIMEOUT_MS) {
             runCatching { api.connect() }.getOrNull()
         }
-        token = fresh
+        // 握手期间绑定可能已经被回调换掉了，别把 token 记到另一条连接上
+        synchronized(stateLock) { if (binder === api) token = fresh }
         fresh
     }
 
     private suspend fun ensureBound(): IKeyboardApi? {
-        lock.withLock { binder?.let { return it } }
-        val deferred: CompletableDeferred<IKeyboardApi?>
-        val needBind: Boolean
-        lock.withLock {
+        binder?.let { return it }
+        // 只在同步块里挑一个 waiter，挂起（bindService + await）放在块外
+        val (deferred, needBind) = synchronized(stateLock) {
             binder?.let { return it }
-            if (bindWaiter == null) {
-                bindWaiter = CompletableDeferred()
-                needBind = true
+            val existing = bindWaiter
+            if (existing == null) {
+                CompletableDeferred<IKeyboardApi?>().also { bindWaiter = it } to true
             } else {
-                needBind = false
+                existing to false
             }
-            deferred = bindWaiter!!
         }
         if (needBind) startBind(deferred)
         return withTimeoutOrNull(BIND_TIMEOUT_MS) { deferred.await() }
@@ -193,24 +201,22 @@ class KeyboardApiClient(private val context: Context) {
         val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
                 val api = service?.let { IKeyboardApi.Stub.asInterface(it) }
-                runCatchingBlocking {
-                    lock.withLock {
-                        binder = api
-                        token = null
-                        bindWaiter = null
-                    }
+                synchronized(stateLock) {
+                    binder = api
+                    token = null
+                    bindWaiter = null
                 }
                 deferred.complete(api)
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 Log.w(TAG, "agent-keyboard service disconnected")
-                runCatchingBlocking { resetBinding() }
+                resetBinding()
             }
 
             override fun onBindingDied(name: ComponentName?) {
                 Log.w(TAG, "agent-keyboard binding died")
-                runCatchingBlocking { resetBinding() }
+                resetBinding()
                 if (!deferred.isCompleted) deferred.complete(null)
             }
         }
@@ -219,25 +225,24 @@ class KeyboardApiClient(private val context: Context) {
             context.bindService(intent, conn, Context.BIND_AUTO_CREATE)
         }.getOrDefault(false)
         if (ok) {
-            lock.withLock { connection = conn }
+            synchronized(stateLock) { connection = conn }
         } else {
             Log.w(TAG, "bindService refused for agent-keyboard (co-signing / permission?)")
             runCatching { context.unbindService(conn) }
-            lock.withLock { bindWaiter = null }
+            synchronized(stateLock) { bindWaiter = null }
             deferred.complete(null)
         }
     }
 
-    private suspend fun resetBinding() = lock.withLock {
-        binder = null
-        token = null
-        bindWaiter = null
-        connection?.let { runCatching { context.unbindService(it) } }
-        connection = null
-    }
-
-    private fun runCatchingBlocking(block: suspend () -> Unit) {
-        runCatching { kotlinx.coroutines.runBlocking { block() } }
+    /** 任意线程可调用，不挂起：只在同步块里改字段，解绑放在块外。 */
+    private fun resetBinding() {
+        val old = synchronized(stateLock) {
+            binder = null
+            token = null
+            bindWaiter = null
+            connection.also { connection = null }
+        }
+        old?.let { runCatching { context.unbindService(it) } }
     }
 
     companion object {

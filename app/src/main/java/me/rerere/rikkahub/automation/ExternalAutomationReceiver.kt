@@ -4,9 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.AppScope
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -26,9 +26,12 @@ class ExternalAutomationReceiver : BroadcastReceiver(), KoinComponent {
     private val config: ExternalAutomationConfig by inject()
     private val dispatcher: ExternalAutomationDispatcher by inject()
 
+    // 复用进程级的 scope：每次 broadcast 新建一个 CoroutineScope 的话，没有人能取消它
+    private val appScope: AppScope by inject()
+
     override fun onReceive(context: Context, intent: Intent) {
         val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.Default).launch {
+        appScope.launch(Dispatchers.Default) {
             try {
                 handle(intent)
             } catch (t: Throwable) {

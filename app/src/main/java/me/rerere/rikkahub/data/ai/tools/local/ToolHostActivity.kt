@@ -58,8 +58,19 @@ class ToolHostActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestId = intent.getStringExtra(EXTRA_REQUEST_ID) ?: run {
-            finish(); return
+        // 重建时沿用原来的 requestId：此时 intent 里还是第一个实例带来的内容
+        requestId = savedInstanceState?.getString(STATE_REQUEST_ID)
+            ?: intent.getStringExtra(EXTRA_REQUEST_ID)
+            ?: run { finish(); return }
+        if (savedInstanceState != null) {
+            // 重建（旋转、深色模式切换、进程回收后恢复）不能再拉起相机/选择器：
+            // 相机和 SAF 的结果由 ActivityResultRegistry 重新派发给新实例，
+            // NFC reader 模式和生物识别提示无法跨重建继续，onDestroy 里已经按取消收尾。
+            cameraOutputUri = savedInstanceState.getString(STATE_CAMERA_OUTPUT_URI)
+                ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            val mode = intent.getStringExtra(EXTRA_MODE)
+            if (mode != MODE_CAMERA && mode != MODE_SAF_PICKER) finish()
+            return
         }
         when (intent.getStringExtra(EXTRA_MODE)) {
             MODE_CAMERA -> launchCamera()
@@ -68,6 +79,12 @@ class ToolHostActivity : AppCompatActivity() {
             MODE_SAF_PICKER -> launchSafPicker()
             else -> finish()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_REQUEST_ID, requestId)
+        cameraOutputUri?.let { outState.putString(STATE_CAMERA_OUTPUT_URI, it.toString()) }
     }
 
     private fun launchCamera() {
@@ -193,7 +210,18 @@ class ToolHostActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        nfcCompleted = true
         runCatching { nfcAdapter?.disableReaderMode(this) }
+        // 离开这个页面（用户返回、系统回收）不能把调用方留在 pending 里等 5 分钟超时。
+        // 重建时只有 NFC / 生物识别按取消收尾 —— 相机和 SAF 的结果会重新派发给新实例。
+        if (requestId.isNotEmpty()) {
+            if (isFinishing) {
+                cameraBuffer.cancel(requestId)
+                safBuffer.cancel(requestId)
+            }
+            nfcBuffer.cancel(requestId)
+            biometricBuffer.cancel(requestId)
+        }
     }
 
     private fun launchBiometric() {
@@ -266,5 +294,8 @@ class ToolHostActivity : AppCompatActivity() {
         const val MODE_NFC_READ = "nfc_read"
         const val MODE_NFC_WRITE = "nfc_write"
         const val MODE_SAF_PICKER = "saf_picker"
+
+        private const val STATE_REQUEST_ID = "tool_host_request_id"
+        private const val STATE_CAMERA_OUTPUT_URI = "tool_host_camera_output_uri"
     }
 }

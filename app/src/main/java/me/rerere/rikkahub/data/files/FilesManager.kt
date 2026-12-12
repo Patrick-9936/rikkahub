@@ -7,8 +7,6 @@ import android.util.Log
 import androidx.core.net.toFile
 import androidx.core.net.toUri
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -18,13 +16,19 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.common.android.Logging
 import me.rerere.rikkahub.AppScope
+import me.rerere.rikkahub.data.ai.net.hostIsBlockedLiteral
+import me.rerere.rikkahub.data.ai.net.withEgressGuard
+import me.rerere.rikkahub.data.ai.tools.local.readBounded
 import me.rerere.rikkahub.data.db.entity.ManagedFileEntity
 import me.rerere.rikkahub.data.repository.FilesRepository
+import me.rerere.rikkahub.utils.NetworkChangeMonitor
 import me.rerere.rikkahub.utils.exportImage
 import me.rerere.rikkahub.utils.exportImageFile
 import me.rerere.rikkahub.utils.getActivity
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 class FilesManager(
     private val context: Context,
@@ -33,6 +37,19 @@ class FilesManager(
 ) {
     companion object {
         private const val TAG = "FilesManager"
+
+        /** Hard cap for a message image pulled from a URL. */
+        private const val MAX_IMAGE_BYTES = 20 * 1024 * 1024
+    }
+
+    /**
+     * Used only for the message-image download. The egress guard refuses private, loopback
+     * and link-local targets on every hop — by DNS answer and by IP literal — and its
+     * callTimeout bounds the whole call (connect + download) at 30 s, so a trickling host
+     * cannot hold the app open.
+     */
+    private val imageClient: OkHttpClient by lazy {
+        OkHttpClient().withEgressGuard().also { NetworkChangeMonitor.register(it) }
     }
 
     suspend fun saveManagedFromUri(
@@ -287,7 +304,7 @@ class FilesManager(
     }
 
     @OptIn(ExperimentalEncodingApi::class)
-    suspend fun saveMessageImage(activityContext: Context, image: String) = withContext(Dispatchers.IO) {
+    suspend fun saveMessageImage(activityContext: Context, image: String): Unit = withContext(Dispatchers.IO) {
         val activity = requireNotNull(activityContext.getActivity()) { "Activity not found" }
         when {
             image.startsWith("data:image") -> {
@@ -307,20 +324,44 @@ class FilesManager(
 
             image.startsWith("http") -> {
                 runCatching {
-                    val url = URL(image)
-                    val connection = url.openConnection() as HttpURLConnection
-                    connection.connect()
-
-                    if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                        val bitmap = BitmapFactory.decodeStream(connection.inputStream)
-                        activityContext.exportImage(activity, bitmap)
-                    } else {
-                        Log.e(
-                            TAG,
-                            "saveMessageImage: Failed to download image from $image, response code: ${connection.responseCode}"
-                        )
+                    val request = Request.Builder().url(image).build()
+                    // Host only: the signed URL itself can carry a token.
+                    val host = request.url.host
+                    // OkHttp dials an IP literal without consulting the Dns wrapper, and a
+                    // network interceptor only fires once the socket is open — refuse the
+                    // literal here so no connection to a private address is attempted.
+                    if (hostIsBlockedLiteral(host)) {
+                        Log.e(TAG, "saveMessageImage: refused non-routable image host $host")
+                        return@runCatching
                     }
-                }.getOrNull()
+                    imageClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            Log.e(
+                                TAG,
+                                "saveMessageImage: image download failed (${response.code}) from $host"
+                            )
+                            return@runCatching
+                        }
+                        // Bounded read: a hostile or broken host can otherwise stream
+                        // indefinitely. readBounded stops one byte past the cap.
+                        val (bytes, truncated) = readBounded(response.body.byteStream(), MAX_IMAGE_BYTES)
+                        if (truncated) {
+                            Log.e(
+                                TAG,
+                                "saveMessageImage: image from $host exceeds ${MAX_IMAGE_BYTES / 1024}KB cap"
+                            )
+                            return@runCatching
+                        }
+                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (bitmap == null) {
+                            Log.e(TAG, "saveMessageImage: image from $host did not decode")
+                            return@runCatching
+                        }
+                        activityContext.exportImage(activity, bitmap)
+                    }
+                }.onFailure {
+                    Log.e(TAG, "saveMessageImage: image download failed", it)
+                }
             }
 
             else -> error("Invalid image format")

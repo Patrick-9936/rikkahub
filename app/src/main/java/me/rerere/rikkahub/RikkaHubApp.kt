@@ -65,17 +65,8 @@ class RikkaHubApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // Restore files and settings before eager Koin singletons or workers can access them.
-        try {
-            val restored = runBlocking(Dispatchers.IO) {
-                BackupManager.applyPendingRestore(this@RikkaHubApp, JsonInstant)
-            }
-            if (restored) {
-                Toast.makeText(this, R.string.backup_page_restore_success, Toast.LENGTH_LONG).show()
-            }
-        } catch (e: RestoreFailedException) {
-            Log.e(TAG, "Backup restore rolled back", e)
-            Toast.makeText(this, "备份恢复失败，已保留原数据。请重新导入备份。", Toast.LENGTH_LONG).show()
-        }
+        // 普通启动没有挂起的恢复，不能为此把主线程 runBlocking 住。
+        applyPendingRestoreIfAny()
 
         // :ai (and other sub-:app modules) have no BuildConfig of their own, so this is
         // how their provider code learns whether it's running a debug build — needed to
@@ -203,6 +194,27 @@ class RikkaHubApp : Application() {
         invalidateLocalLlmDecisionsOnSdkUpgrade()
 
         // Composer.setDiagnosticStackTraceMode(ComposeStackTraceMode.Auto)
+    }
+
+    /**
+     * 安装上次启动时发布、还等着的备份恢复。
+     *
+     * 只有真有一份待恢复的数据时才做同步安装：它必须在 Koin / Room / SettingsStore
+     * 起来之前把文件和设置换掉。普通启动（绝大多数情况）只做一次目录判断，不阻塞主线程。
+     */
+    private fun applyPendingRestoreIfAny() {
+        if (!BackupManager.hasPendingRestore(this)) return
+        try {
+            val restored = runBlocking(Dispatchers.IO) {
+                BackupManager.applyPendingRestore(this@RikkaHubApp, JsonInstant)
+            }
+            if (restored) {
+                Toast.makeText(this, R.string.backup_page_restore_success, Toast.LENGTH_LONG).show()
+            }
+        } catch (e: RestoreFailedException) {
+            Log.e(TAG, "Backup restore rolled back", e)
+            Toast.makeText(this, "备份恢复失败，已保留原数据。请重新导入备份。", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun resumeMediaCreations() {

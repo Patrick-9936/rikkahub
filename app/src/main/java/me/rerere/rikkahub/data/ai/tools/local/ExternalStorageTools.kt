@@ -175,7 +175,12 @@ fun grantDirectoryAccessTool(
         }
         context.startActivity(intent)
 
-        val result = withTimeoutOrNull(SAF_PICKER_TIMEOUT_MS) { deferred.await() }
+        // 工具被取消（生成中断 / turn 结束）时 finally 里也要清掉登记项，否则它会一直挂着
+        val result = try {
+            withTimeoutOrNull(SAF_PICKER_TIMEOUT_MS) { deferred.await() }
+        } finally {
+            buffer.cancel(requestId)
+        }
         when (result) {
             is SafPickerResult.Granted -> {
                 val uri = android.net.Uri.parse(result.contentUri)

@@ -220,6 +220,7 @@
   <string name="backup_page_username">Username</string>
   <string name="backup_page_webdav_backup">WebDAV Backup</string>
   <string name="backup_page_webdav_backup_files">WebDAV Backup Files</string>
+  <string name="backup_page_webdav_insecure_http_warning">This address uses plain http://. The WebDAV username and password are sent with every request as unencrypted Basic auth and can be read by anyone on the network path. Use https:// if the server supports it.</string>
   <string name="backup_page_webdav_server_address">WebDAV Server Address</string>
   <string name="built_in_search_description">Enable model\'s built-in search functionality</string>
   <string name="built_in_search_title">Built-in Search</string>

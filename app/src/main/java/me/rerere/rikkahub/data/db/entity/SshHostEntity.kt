@@ -6,9 +6,11 @@ import androidx.room.PrimaryKey
 /**
  * A saved SSH host the LLM (or user) can reference by name.
  *
- * Secrets (password, privateKey, passphrase) are stored in plaintext in Room. This is the
- * same posture as the rest of the app's stored credentials (provider API keys, etc.).
- * Encryption-at-rest via Android Keystore would be a future hardening.
+ * Secrets (password, privateKey, passphrase) are encrypted at rest by
+ * [me.rerere.rikkahub.data.repository.SshHostRepository] with a Keystore-backed AES/GCM key
+ * before they reach Room, so the columns hold ciphertext (see
+ * [me.rerere.rikkahub.data.ssh.SshSecretCipher]). Rows written before that hardening are
+ * plaintext and are re-encrypted the first time they are read or saved again.
  */
 @Entity(tableName = "ssh_hosts")
 data class SshHostEntity(

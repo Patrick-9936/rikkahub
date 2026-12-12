@@ -9,7 +9,9 @@
    Why deny-by-default: this app stores LLM-agent state that includes
    credentials we cannot afford to walk off the device. Specifically:
      - SSH host secrets (passwords + private keys) live in the Room DB
-       under `databases/`. Plaintext today (encrypting at rest is queued).
+       under `databases/`. They are Keystore-encrypted at rest inside that
+       DB, but a Keystore key never leaves the device, so restoring the
+       ciphertext elsewhere is useless — still excluded.
      - The Telegram bot token lives in `datastore/telegram_bot.preferences_pb`.
      - LLM provider API keys live in the settings DataStore under
        `datastore/`.

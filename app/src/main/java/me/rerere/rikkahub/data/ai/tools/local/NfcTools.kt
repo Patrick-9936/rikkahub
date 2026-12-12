@@ -90,8 +90,13 @@ fun nfcReadTagTool(
         }
         context.startActivity(intent)
 
-        val result = withTimeoutOrNull(timeoutSeconds * 1000L + NFC_BUFFER_MARGIN_MS) {
-            deferred.await()
+        // 工具被取消（生成中断 / turn 结束）时 finally 里也要清掉登记项，否则它会一直挂着
+        val result = try {
+            withTimeoutOrNull(timeoutSeconds * 1000L + NFC_BUFFER_MARGIN_MS) {
+                deferred.await()
+            }
+        } finally {
+            buffer.cancel(requestId)
         }
         when (result) {
             is NfcResult.ReadOk -> listOf(UIMessagePart.Text(buildJsonObject {
@@ -171,8 +176,13 @@ fun nfcWriteTagTool(
         }
         context.startActivity(intent)
 
-        val result = withTimeoutOrNull(timeoutSeconds * 1000L + NFC_BUFFER_MARGIN_MS) {
-            deferred.await()
+        // 工具被取消（生成中断 / turn 结束）时 finally 里也要清掉登记项，否则它会一直挂着
+        val result = try {
+            withTimeoutOrNull(timeoutSeconds * 1000L + NFC_BUFFER_MARGIN_MS) {
+                deferred.await()
+            }
+        } finally {
+            buffer.cancel(requestId)
         }
         when (result) {
             is NfcResult.WriteOk -> listOf(UIMessagePart.Text(buildJsonObject {
