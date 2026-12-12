@@ -71,7 +71,6 @@ kotlinxCoroutinesPlayServices = "1.11.0"
 biometric = "1.2.0-alpha05"
 media = "1.7.0"
 documentfile = "1.0.1"
-jsch = "0.2.21"
 cronUtils = "9.2.1"
 shizuku = "13.1.5"
 genaiPrompt = "1.0.0-beta2"
@@ -216,7 +215,6 @@ termux-terminal-view = { module = "com.termux.termux-app:terminal-view", version
 guava-listenablefuture = { module = "com.google.guava:listenablefuture", version = "9999.0-empty-to-avoid-conflict-with-guava" }
 
 json = { group = "org.json", name = "json", version.ref = "json" }
-jsch = { module = "com.github.mwiede:jsch", version.ref = "jsch" }
 
 lucide-icons = { group = "com.composables", name = "icons-lucide", version.ref = "lucide-icons" }
 
