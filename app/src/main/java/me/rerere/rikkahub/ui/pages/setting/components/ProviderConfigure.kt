@@ -90,6 +90,7 @@ import me.rerere.ui.toast.ToastType
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
+import androidx.compose.material3.OutlinedButton
 
 @Composable
 fun ProviderConfigure(

@@ -34,7 +34,7 @@ class SettingVM(
         // Правки настроек должны переживать выход с экрана: appScope не отменяется вместе с
         // ViewModel, иначе запись в DataStore теряется, если уйти сразу после ввода.
         appScope.launch {
-            settingsStore.update(settings)
+            settingsStore.update { settings }
         }
     }
 

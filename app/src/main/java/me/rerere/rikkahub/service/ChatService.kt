@@ -3211,6 +3211,22 @@ class ChatService(
         saveConversation(conversationId, conversation.copy(folderId = folderId))
     }
 
+    /** Вернуть удалённый разговор: пишем его обратно и обновляем память сессии. */
+    suspend fun restoreConversation(conversation: Conversation) {
+        conversationRepo.insertConversation(conversation)
+        val session = getOrCreateSession(conversation.id)
+        session.updateConversation(conversation)
+    }
+
+    /** Удалить все разговоры ассистента — и в базе, и загруженные в память. */
+    suspend fun deleteConversationsOfAssistant(assistantId: Uuid) {
+        val persisted = conversationRepo.getConversationsOfAssistant(assistantId).first().map { it.id }
+        val loaded = sessions.values
+            .filter { it.state.value.assistantId == assistantId }
+            .map { it.id }
+        (persisted + loaded).distinct().forEach { deleteConversation(it) }
+    }
+
     suspend fun deleteConversation(conversationId: Uuid) {
         val conversation = conversationRepo.getConversationById(conversationId) ?: return
         runCatching { stopGeneration(conversationId) }

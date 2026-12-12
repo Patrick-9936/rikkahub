@@ -72,6 +72,7 @@ import me.rerere.ui.markdown.MarkdownInlineScope
 import me.rerere.ui.markdown.MarkdownInlineWidget
 import me.rerere.ui.markdown.plainText
 import kotlin.time.Clock
+import me.rerere.ui.markdown.MarkdownBlock
 
 @Preview(showBackground = true)
 @Composable

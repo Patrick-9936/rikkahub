@@ -78,6 +78,8 @@ cronUtils = "9.2.1"
 shizuku = "13.1.5"
 genaiPrompt = "1.0.0-beta2"
 litertlm = "0.13.1"
+lucide-icons = "1.1.0"
+
 [libraries]
 android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 kotlin-compose-gradle-plugin = { module = "org.jetbrains.kotlin:compose-compiler-gradle-plugin", version.ref = "kotlin" }
@@ -216,6 +218,8 @@ guava-listenablefuture = { module = "com.google.guava:listenablefuture", version
 
 json = { group = "org.json", name = "json", version.ref = "json" }
 jsch = { module = "com.github.mwiede:jsch", version.ref = "jsch" }
+
+lucide-icons = { group = "com.composables", name = "icons-lucide", version.ref = "lucide-icons" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
