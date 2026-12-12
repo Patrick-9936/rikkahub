@@ -147,6 +147,11 @@ mechanical.
 
 ---
 
+## Author
+
+Fork maintained by **[@Patrick-9936](https://github.com/Patrick-9936)** — agent layer, upstream sync and
+release builds.
+
 ## License
 
 GNU AGPL-3.0, inherited from upstream. See [LICENSE](LICENSE).

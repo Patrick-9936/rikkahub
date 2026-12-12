@@ -2393,7 +2393,7 @@
   <string name="doctor_detail_accel_npu">NPU (Qualcomm QNN delegate).</string>
   <string name="doctor_detail_accel_nnapi">NNAPI.</string>
   <string name="doctor_detail_accel_unknown">Backend label: %1$s</string>
-  <string name="doctor_detail_model_rates">Last-known per-model rates (character-based estimate, ~10%% accurate for English text):
+  <string name="doctor_detail_model_rates">Last-known per-model rates (character-based estimate, ~10%% accurate for English text):</string>
   <string name="doctor_detail_vision_unavailable">Vision encoder unavailable on this device for: %1$s. These multimodal models run in text-only mode — chat works, image inputs don\'t. Often fixed by a future LiteRT-LM SDK update.</string>
   <string name="doctor_detail_skills_count">%1$d installed (%2$d bundled, %3$d user-added).</string>
   <string name="doctor_detail_cache_size">Cache is using %1$s. Tap "Clear cache" to reclaim space.</string>
@@ -2417,7 +2417,7 @@
   <string name="doctor_detail_accel_cpu_fallback_full">CPU (fallback: the GPU delegate failed to initialise on this device, likely an MLDrift issue. Tap \'Re-detect\' in Settings -&gt; Local LiteRT to retry with a fresh probe.)</string>
   <string name="doctor_detail_accel_gpu_full">GPU (OpenCL or OpenGL, picked by LiteRT\'s internal probe).</string>
   <string name="doctor_detail_accel_npu_full">NPU (Qualcomm QNN delegate).</string>
-  <string name="doctor_detail_model_rates_full">Last-known per-model rates (character-based estimate, ~10%% accurate for English text):
+  <string name="doctor_detail_model_rates_full">Last-known per-model rates (character-based estimate, ~10%% accurate for English text):</string>
   <string name="doctor_detail_vision_unavailable_full">Vision encoder unavailable on this device for: %1$s. These multimodal models run in text-only mode — chat works, image inputs don\'t. Often fixed by a future LiteRT-LM SDK update.</string>
   <string name="doctor_detail_no_llama_models">No llama.cpp models installed.</string>
   <string name="doctor_fix_open_local_llama">Open Local llama.cpp</string>
