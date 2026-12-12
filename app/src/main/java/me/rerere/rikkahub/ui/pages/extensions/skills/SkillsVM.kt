@@ -27,10 +27,13 @@ import me.rerere.rikkahub.skills.loadCatalogFromAssets
 import java.util.LinkedHashMap
 import org.json.JSONArray
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.file.Files
 import kotlin.collections.iterator
+import java.util.concurrent.TimeUnit
+import me.rerere.rikkahub.data.ai.net.withEgressGuard
+import me.rerere.rikkahub.data.ai.tools.local.readBounded
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 class SkillsVM(
     private val context: Context,
@@ -41,6 +44,7 @@ class SkillsVM(
     companion object {
         private const val TAG = "SkillsVM"
         private const val MAX_MD_BYTES = 1L * 1024 * 1024 // 1 MB cap on local .md
+        private const val MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024 // 64 MB cap on skill archives
     }
     private val _skills = MutableStateFlow<List<SkillMetadata>>(emptyList())
     val skills = _skills.asStateFlow()
@@ -373,20 +377,34 @@ class SkillsVM(
         return GitHubRepoInfo(owner, repo, branch, subPath)
     }
 
+    /**
+     * Скачивание с GitHub идёт через общий egress-guard: резолв проверяется на каждом хопе
+     * (включая редиректы), тело ограничено по размеру, вызов — по времени.
+     */
+    private val downloadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(60, TimeUnit.SECONDS)
+            .build()
+            .withEgressGuard()
+    }
+
     private fun downloadBytes(url: String): ByteArray? {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 10_000
-        connection.readTimeout = 30_000
-        connection.setRequestProperty("Accept", "application/vnd.github+json")
-        return try {
-            val code = connection.responseCode
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github+json")
+            .build()
+        return downloadClient.newCall(request).execute().use { response ->
+            val code = response.code
             // 未登录的 GitHub API 每小时仅 60 次，超限时给出明确提示而不是笼统的"读取失败"
-            if ((code == 403 || code == 429) && connection.getHeaderField("X-RateLimit-Remaining") == "0") {
+            if ((code == 403 || code == 429) && response.header("X-RateLimit-Remaining") == "0") {
                 error("GitHub API rate limit reached — try again later")
             }
-            if (code == 200) connection.inputStream.use { it.readBytes() } else null
-        } finally {
-            connection.disconnect()
+            if (code != 200) return@use null
+            val (bytes, truncated) = readBounded(response.body.byteStream(), MAX_DOWNLOAD_BYTES)
+            if (truncated) error("Skill archive is larger than ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB")
+            bytes
         }
     }
 }
