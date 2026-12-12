@@ -48,6 +48,13 @@ fun rememberProviderQuota(providerSetting: ProviderSetting): Result<ProviderQuot
     val cacheKey = "${providerSetting.id}," + when (providerSetting) {
         is ProviderSetting.ApiKey -> providerSetting.quotaQuery.hashCode()
         is ProviderSetting.Account -> providerSetting.credential?.accountId
+        // Локальные и OAuth-провайдеры квоты не запрашивают — ключ кэша только по id.
+        is ProviderSetting.AICore,
+        is ProviderSetting.LiteRtLocal,
+        is ProviderSetting.LlamaCppLocal,
+        is ProviderSetting.Codex,
+        is ProviderSetting.GeminiOAuth,
+        -> ""
     }
     val quota by produceState(
         initialValue = cache.getIfPresent(cacheKey)?.let { Result.success(it) },
