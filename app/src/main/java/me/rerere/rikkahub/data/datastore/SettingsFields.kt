@@ -34,6 +34,9 @@ internal class SettingsField<T, P : Any>(
         return settings.set(decode(stored))
     }
 
+    /** 把这个字段恢复成 key 不存在时的取值。 */
+    fun reset(settings: Settings): Settings = settings.set(property.get(MISSING_KEY_DEFAULTS))
+
     /** 编码结果为 null 时删除 key。 */
     fun write(preferences: MutablePreferences, settings: Settings) {
         val encoded = encode(property.get(settings))
@@ -170,6 +173,10 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         plain(SUGGESTION_PROMPT, Settings::suggestionPrompt) { copy(suggestionPrompt = it) },
         uuid(OCR_MODEL, Settings::ocrModelId) { copy(ocrModelId = it) },
         plain(OCR_PROMPT, Settings::ocrPrompt) { copy(ocrPrompt = it) },
+
+        // 自动压缩（3.3.4 起：按上下文窗口百分比，回复结束后触发）
+        plain(ENABLE_AUTO_COMPRESS, Settings::enableAutoCompress) { copy(enableAutoCompress = it) },
+        plain(AUTO_COMPRESS_THRESHOLD, Settings::autoCompressThreshold) { copy(autoCompressThreshold = it) },
 
         // 上下文压缩
         uuid(COMPRESS_MODEL, Settings::compressModelId) { copy(compressModelId = it) },

@@ -61,7 +61,7 @@ object ImportedDatabaseReconciler {
      * newer *shared* conversation columns were added) or this reconciliation will silently stop
      * matching. `internal` so a JVM test can assert these stay in sync with the schema export.
      */
-    internal const val EXPECTED_VERSION = 33
+    internal const val EXPECTED_VERSION = 34
     internal const val EXPECTED_IDENTITY_HASH = "61a9c9769b0c9f68743007339a58e420"
 
     /**
@@ -190,6 +190,10 @@ object ImportedDatabaseReconciler {
                             db.execSQL(SHELL_COMPATIBILITY_MODE_DDL)
                         }
                         // upstream 32 -> 33: SSH-воркспейсы (тип бэкенда и его конфиг)
+                        // upstream 33 -> 34: смонтированные хранилища воркспейса
+                        if (tableExists(db, "workspaces") && !hasColumn(db, "workspaces", "storage_mounts")) {
+                            db.execSQL("ALTER TABLE `workspaces` ADD COLUMN `storage_mounts` TEXT NOT NULL DEFAULT '[]'")
+                        }
                         if (tableExists(db, "workspaces")) {
                             if (!hasColumn(db, "workspaces", "type")) {
                                 db.execSQL("ALTER TABLE `workspaces` ADD COLUMN `type` TEXT NOT NULL DEFAULT 'LOCAL'")

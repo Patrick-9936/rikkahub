@@ -39,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.ui.toast.ToastType
@@ -48,12 +49,18 @@ import me.rerere.hugeicons.stroke.ClipboardPaste
 import me.rerere.hugeicons.stroke.Clock01
 import me.rerere.hugeicons.stroke.JavaScript
 import me.rerere.hugeicons.stroke.MessageQuestion
+import me.rerere.hugeicons.stroke.Tap01
 import me.rerere.hugeicons.stroke.VolumeHigh
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.ai.tools.LocalToolOption
 import me.rerere.rikkahub.data.ai.tools.local.PermissionHelper
 import me.rerere.rikkahub.data.ai.tools.local.TermuxIntegration
+import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.phoneuse.PhoneUseManager
+import me.rerere.rikkahub.phoneuse.isFloatingChatWindowOn
+import me.rerere.rikkahub.phoneuse.isPhoneUseCheckedInSystem
 import me.rerere.rikkahub.data.telegram.TelegramBotPreferences
 import me.rerere.rikkahub.shizuku.ShizukuManager
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -61,8 +68,10 @@ import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
 import me.rerere.rikkahub.ui.components.ui.CardGroupScope
 import me.rerere.rikkahub.ui.components.ui.switchItem
+import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.utils.openAccessibilitySettings
 import me.rerere.rikkahub.utils.writeClipboardText
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -119,18 +128,6 @@ private fun AssistantLocalToolContent(
     onUpdate: (Assistant) -> Unit,
     onUpdateAssistant: ((Assistant) -> Assistant) -> Unit,
 ) {
-    fun toggleLocalTool(option: LocalToolOption, enabled: Boolean) {
-        // Use the transform path so rapid taps (especially through a permission-grant
-        // round-trip to system Settings) all serialise against the actual current state
-        // instead of whatever stale snapshot the recomposition was holding.
-        onUpdateAssistant { current ->
-            current.copy(
-                localTools = if (enabled) current.localTools + option
-                else current.localTools - option,
-            )
-        }
-    }
-
     // Setup-hint popups for toggles whose successful enable depends on user setup the
     // toggle itself can't perform: Termux's allow-external-apps property, the Telegram
     // bot token, and the cross-tool dependency hint for cron. Each is gated to fire at
@@ -141,6 +138,52 @@ private fun AssistantLocalToolContent(
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
     val telegramBotPreferences = koinInject<TelegramBotPreferences>()
+
+    // Phone Use: 无障碍服务连接后把 controller 登记到 PhoneUseManager，这里据此判断服务是否在跑
+    val navController = LocalNavController.current
+    val settingsStore: SettingsStore = koinInject()
+    val phoneUseManager: PhoneUseManager = koinInject()
+    val phoneUseServiceOn = phoneUseManager.controller.collectAsStateWithLifecycle().value != null
+    // 系统设置里勾选着但服务没连上：被系统停掉了，要关掉重开。从系统设置回来时重新读
+    var phoneUseCheckedInSystem by remember { mutableStateOf(isPhoneUseCheckedInSystem(ctx)) }
+    LifecycleResumeEffect(Unit) {
+        phoneUseCheckedInSystem = isPhoneUseCheckedInSystem(ctx)
+        onPauseOrDispose {}
+    }
+    val phoneUseServiceStopped = !phoneUseServiceOn && phoneUseCheckedInSystem
+
+    val floatingWindowRequiredText =
+        stringResource(R.string.assistant_page_local_tools_phone_use_floating_window_required)
+    val enableServiceText = stringResource(R.string.assistant_page_local_tools_phone_use_enable_service)
+    val restartServiceText = stringResource(R.string.assistant_page_local_tools_phone_use_restart_service)
+
+    fun toggleLocalTool(option: LocalToolOption, enabled: Boolean) {
+        // 没有悬浮窗就看不到 AI 在做什么、也不方便随时停下，先去把它打开，这次不开启工具
+        if (enabled && option == LocalToolOption.PhoneUse &&
+            !isFloatingChatWindowOn(ctx, settingsStore.settingsFlow.value)
+        ) {
+            toaster.show(message = floatingWindowRequiredText, type = ToastType.Warning)
+            navController.navigate(Screen.SettingPreferencesNotification)
+            return
+        }
+        // 无障碍服务还没开时带用户去系统设置，开关照常打开，开完服务就能用
+        if (enabled && option == LocalToolOption.PhoneUse && !phoneUseServiceOn) {
+            toaster.show(
+                message = if (phoneUseServiceStopped) restartServiceText else enableServiceText,
+                type = ToastType.Warning,
+            )
+            ctx.openAccessibilitySettings()
+        }
+        // Use the transform path so rapid taps (especially through a permission-grant
+        // round-trip to system Settings) all serialise against the actual current state
+        // instead of whatever stale snapshot the recomposition was holding.
+        onUpdateAssistant { current ->
+            current.copy(
+                localTools = if (enabled) current.localTools + option
+                else current.localTools - option,
+            )
+        }
+    }
 
     // Hardware-availability gate for the NFC toggle: a device with no NFC chip can never
     // run the nfc tools, so the toggle is shown disabled with a "no NFC hardware" subtitle
@@ -258,8 +301,8 @@ private fun AssistantLocalToolContent(
     fun CardGroupScope.toolItem(
         option: LocalToolOption,
         icon: ImageVector,
-        @StringRes title: Int,
-        @StringRes description: Int,
+        title: @Composable () -> Unit,
+        description: @Composable () -> Unit,
     ) {
         val checked = assistant.localTools.contains(option)
         switchItem(
@@ -281,10 +324,22 @@ private fun AssistantLocalToolContent(
                     },
                 )
             },
-            supportingContent = { Text(stringResource(description)) },
-            headlineContent = { Text(stringResource(title)) },
+            supportingContent = description,
+            headlineContent = title,
         )
     }
+
+    fun CardGroupScope.toolItem(
+        option: LocalToolOption,
+        icon: ImageVector,
+        @StringRes title: Int,
+        @StringRes description: Int,
+    ) = toolItem(
+        option = option,
+        icon = icon,
+        title = { Text(stringResource(title)) },
+        description = { Text(stringResource(description)) },
+    )
 
     Column(
         modifier = modifier
@@ -337,6 +392,32 @@ private fun AssistantLocalToolContent(
                 title = R.string.assistant_page_local_tools_chart_display_title,
                 description = R.string.assistant_page_local_tools_chart_display_desc,
             )
+            // 只有 github 渠道的 Android 11 及以上才有
+            if (PhoneUseManager.isSupported) {
+                toolItem(
+                    option = LocalToolOption.PhoneUse,
+                    icon = HugeIcons.Tap01,
+                    title = { Text(stringResource(R.string.assistant_page_local_tools_phone_use_title)) },
+                    description = {
+                        Column {
+                            Text(stringResource(R.string.assistant_page_local_tools_phone_use_desc))
+                            // 开了工具但服务没开时模型调用会直接报错，在这里说明原因
+                            if (LocalToolOption.PhoneUse in assistant.localTools && !phoneUseServiceOn) {
+                                Text(
+                                    text = stringResource(
+                                        if (phoneUseServiceStopped) {
+                                            R.string.assistant_page_local_tools_phone_use_service_stopped
+                                        } else {
+                                            R.string.assistant_page_local_tools_phone_use_service_off
+                                        }
+                                    ),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    },
+                )
+            }
         }
 
         // Device info section

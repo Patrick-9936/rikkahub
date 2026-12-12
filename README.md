@@ -33,6 +33,13 @@ notifications, read battery, Wi-Fi, signal, location and sensors, read contacts 
 wallpaper, read and write NFC tags, sign and encrypt with the Android Keystore, access external
 storage and SD cards, and manage ZIP archives. **80+ tools**, all of them off by default.
 
+### Phone Use
+
+Two ways to drive the screen. Shizuku and Termux give the model a shell; **Phone Use** gives it eyes
+and a finger through an accessibility service: screenshot, tap, swipe, type, press keys, open apps —
+with a floating window so you can watch what it is doing and stop it mid-step. Android 11+, GitHub
+builds only (the Play build has no accessibility service).
+
 ### Shizuku
 
 Install [Shizuku](https://github.com/RikkaApps/Shizuku/releases/latest) and the assistant can run

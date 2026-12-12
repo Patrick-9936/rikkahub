@@ -81,12 +81,8 @@ internal fun Settings.withBuiltInDefaults(): Settings {
             else -> provider
         }
     }.toMutableList()
-    var assistants = this.assistants.ifEmpty { DEFAULT_ASSISTANTS }.toMutableList()
-    DEFAULT_ASSISTANTS.forEach { defaultAssistant ->
-        if (assistants.none { it.id == defaultAssistant.id }) {
-            assistants.add(defaultAssistant.copy())
-        }
-    }
+    // 内置助手可以删除，只在一个都不剩时补回，不按 id 逐个补齐（上游 3.3.4 起）
+    var assistants = this.assistants.ifEmpty { DEFAULT_ASSISTANTS }
     // One-shot upgrade for existing installs that pre-date the agent-core auto-load:
     // if a default-IDed assistant has an empty enabledSkills, treat it as fresh and
     // pin agent-core. Users who deliberately added other skills are untouched.
@@ -134,6 +130,11 @@ internal fun Settings.withoutInvalidReferences(): Settings {
     val validModelIds by lazy { settings.providers.flatMap { it.models }.mapTo(HashSet()) { it.id } }
     val asrProviders = settings.asrProviders.distinctBy { it.id }
     return settings.copy(
+        // 选中的助手被删除后改选第一个，避免直接读 assistantId 的地方拿到失效的 ID
+        assistantId = settings.assistantId
+            .takeIf { id -> settings.assistants.any { it.id == id } }
+            ?: settings.assistants.firstOrNull()?.id
+            ?: settings.assistantId,
         providers = settings.providers.distinctBy { it.id }.map { provider ->
             // Апстрим 3.1.2 свернул ветку `when` из двенадцати провайдеров в полиморфный
             // copyProvider(); форковый фильтр GeminiOAuth остаётся сверху, потому что
@@ -192,4 +193,8 @@ private fun Settings.withValuesInRange(): Settings = copy(
     autoCompactionKeepRecentToolCalls = autoCompactionKeepRecentToolCalls.coerceIn(0, 1_000),
     contextCompactionTargetTokensK = contextCompactionTargetTokensK?.coerceIn(1, Int.MAX_VALUE / 1_000),
     responseStreamMaxRetries = responseStreamMaxRetries.coerceIn(0, 10),
+    autoCompressThreshold = autoCompressThreshold.coerceIn(AUTO_COMPRESS_THRESHOLD_RANGE),
 )
+
+/** 自动压缩触发比例的可选范围，设置页的滑块也用它 */
+val AUTO_COMPRESS_THRESHOLD_RANGE = 0.5f..0.95f

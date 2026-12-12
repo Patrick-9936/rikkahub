@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -81,7 +81,9 @@ fun ChatList(
     state: LazyListState,
     previewListState: LazyListState,
     selectionState: ChatSelectionState,
+    scrollAnchor: ChatScrollAnchorState,
     loading: Boolean,
+    compressing: Boolean = false,
     processingStatus: String? = null,
     previewMode: Boolean,
     onPreviewModeChange: (Boolean) -> Unit,
@@ -143,7 +145,9 @@ fun ChatList(
                 innerPadding = innerPadding,
                 conversation = conversation,
                 state = state,
+                scrollAnchor = scrollAnchor,
                 loading = loading,
+                compressing = compressing,
                 processingStatus = processingStatus,
                 settings = settings,
                 hazeState = hazeState,
@@ -215,7 +219,9 @@ private fun ChatListNormal(
     innerPadding: PaddingValues,
     conversation: Conversation,
     state: LazyListState,
+    scrollAnchor: ChatScrollAnchorState,
     loading: Boolean,
+    compressing: Boolean,
     processingStatus: String? = null,
     settings: Settings,
     hazeState: HazeState,
@@ -277,7 +283,14 @@ private fun ChatListNormal(
     var showExportSheet by remember { mutableStateOf(false) }
 
     // 自动跟随键盘滚动
-    ImeLazyListAutoScroller(lazyListState = state)
+    ImeLazyListAutoScroller(lazyListState = state, canScroll = scrollAnchor::allowsImeScroll)
+
+    // 发送后用户消息置顶，最后一条消息把下面不够一屏的部分用空白补上
+    val lastNodeMinHeight = scrollAnchor.rememberLastNodeMinHeight(
+        listState = state,
+        nodes = conversation.messageNodes,
+        bottomKey = ScrollBottomKey,
+    )
 
     val assistant = remember(
         settings.assistants,
@@ -303,18 +316,16 @@ private fun ChatListNormal(
         modifier = Modifier
             .fillMaxSize(),
     ) {
-        // 自动滚动到底部
+        // 自动滚动到底部：停在底部时跟随输出；有置顶的用户消息时回复在它下面展开，不跟随
         if (settings.displaySetting.enableAutoScroll) {
             LaunchedEffect(state) {
                 snapshotFlow { state.layoutInfo.visibleItemsInfo }.collect { visibleItemsInfo ->
-                    // println("is bottom = ${visibleItemsInfo.isAtBottom()}, scroll = ${state.isScrollInProgress}, can_scroll = ${state.canScrollForward}, loading = $loading")
-                    if (!state.isScrollInProgress && loadingState) {
+                    if (!state.isScrollInProgress && loadingState && scrollAnchor.nodeId == null) {
                         if (visibleItemsInfo.isAtBottom()) {
                             val latestGroupIndex = conversationUpdated.messageNodes
                                 .groupAutomaticCompactionMessages()
                                 .lastIndex
                             state.requestScrollToItem(latestGroupIndex + 10)
-                            // Log.i(TAG, "ChatList: scroll to $latestGroupIndex")
                         }
                     }
                 }
@@ -353,9 +364,13 @@ private fun ChatListNormal(
                 key = { it.id },
             ) { group ->
                 val node = group.terminalNode
-                Column {
+                Column(
+                    modifier = if (node.id == lastMessageNodeId) Modifier.chatAnchorMinHeight(lastNodeMinHeight) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     ListSelectableItem(
                         key = group.id,
+                        modifier = if (node.id == scrollAnchor.nodeId) Modifier.chatAnchorMessage(scrollAnchor) else Modifier,
                         onSelectChange = {
                             if (group.nodes.any { it.id !in selectedItems }) {
                                 selectedItems.addAll(group.nodes.map { it.id }.filterNot(selectedItems::contains))
@@ -372,7 +387,7 @@ private fun ChatListNormal(
                             model = node.currentMessage.modelId?.let(modelById::get)
                                 ?: node.currentMessage.snapshotModel(),
                             assistant = assistant,
-                            loading = loading && node.id == lastMessageNodeId,
+                            loading = loading && !compressing && node.id == lastMessageNodeId,
                             // Un-narrowed: whether ANY generation is running in this
                             // conversation, not just one targeting this message - the
                             // rerun button in an older message's tool-call sheet must stay
@@ -412,6 +427,13 @@ private fun ChatListNormal(
                             lastMessage = node.id == lastMessageNodeId,
                         )
                     }
+                    // 加载行放在最后一条消息的 item 里，置顶补的空白才会在它下面，而不是把它挤到输入框上面
+                    if (loading && node.id == lastMessageNodeId) {
+                        ChatLoadingIndicator(
+                            processingStatus = processingStatus,
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        )
+                    }
                 }
             }
 
@@ -424,26 +446,10 @@ private fun ChatListNormal(
                 }
             }
 
-            if (loading) {
+            // 还没有消息时没有地方放加载行，单独占一项
+            if (loading && conversation.messageNodes.isEmpty()) {
                 item(LoadingIndicatorKey) {
-                    Row(
-                        modifier = Modifier.padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ContainedLoadingIndicator(
-                            modifier = Modifier.size(28.dp)
-                        )
-                        AnimatedVisibility(
-                            visible = processingStatus != null,
-                        ) {
-                            Text(
-                                text = processingStatus ?: "",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    ChatLoadingIndicator(processingStatus = processingStatus)
                 }
             }
 
@@ -518,6 +524,29 @@ private fun ChatListNormal(
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
+        }
+    }
+}
+
+// 压缩时也用这一行，processingStatus 显示的是压缩中
+@Composable
+private fun ChatLoadingIndicator(processingStatus: String?, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ContainedLoadingIndicator(
+            modifier = Modifier.size(28.dp)
+        )
+        AnimatedVisibility(
+            visible = processingStatus != null,
+        ) {
+            Text(
+                text = processingStatus ?: "",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

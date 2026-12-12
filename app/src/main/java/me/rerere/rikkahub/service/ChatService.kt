@@ -16,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.completeWith
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -111,6 +113,7 @@ import me.rerere.rikkahub.data.datastore.getContextCompactionTargetTokens
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.data.files.FilesManager
+import me.rerere.rikkahub.data.files.ChatDraftStore
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.ConversationCompaction
@@ -332,6 +335,10 @@ internal fun createForkConversation(
     folderId = source.folderId,
 )
 
+// 一轮回复里连续调用工具可以跑很久，每隔这么久把已经执行完的步骤落一次库
+// (fork: markStreamingPersistence + persistStreamingStateIfDue already cover this — upstream's
+//  TurnCheckpointInterval / saveTurnCheckpoint is not ported.)
+
 data class ChatError(
     val id: Uuid = Uuid.random(),
     val title: String? = null,
@@ -428,6 +435,7 @@ class ChatService(
     private val workspaceRepository: WorkspaceRepository,
     private val folderRepository: FolderRepository,
     private val backgroundShellManager: BackgroundShellManager,
+    private val draftStore: ChatDraftStore,
 ) {
     // workspace 系统提示注入 (依赖 workspaceRepository, 故在类内构造)
     private val workspaceReminderTransformer = WorkspaceReminderTransformer(workspaceRepository)
@@ -534,9 +542,16 @@ class ChatService(
         _errors.value = emptyList()
     }
 
-    // 生成完成流
     private val _generationDoneFlow = MutableSharedFlow<Uuid>()
     val generationDoneFlow: SharedFlow<Uuid> = _generationDoneFlow.asSharedFlow()
+
+    // 会话被删除后发出，还开着这个会话的页面据此清空输入框（草稿和附件已经删掉了）
+    private val _conversationDeletedFlow = MutableSharedFlow<Uuid>(extraBufferCapacity = 16)
+    val conversationDeletedFlow: SharedFlow<Uuid> = _conversationDeletedFlow.asSharedFlow()
+
+    // Ids confirmed to have a Room row — backs [isConversationPersisted]. See that function.
+    private val persistedConversationIds: MutableSet<Uuid> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     // 前台状态管理
     private val _isForeground = MutableStateFlow(false)
@@ -719,9 +734,14 @@ class ChatService(
         }
     }
 
+    /** 任务槽里的任务在做什么，槽空着时是 null */
+    fun getActivityFlow(conversationId: Uuid): Flow<SessionActivity?> =
+        getOrCreateSession(conversationId).activity
+
     private fun launchGenerationJob(
         conversationId: Uuid,
         keepAliveInBackground: Boolean = true,
+        activity: SessionActivity = SessionActivity.Generating,
         block: suspend () -> Unit,
     ): Job {
         if (!keepAliveInBackground) return appScope.launch(start = CoroutineStart.LAZY) { block() }
@@ -739,6 +759,17 @@ class ChatService(
 
 
     // ---- 初始化对话 ----
+
+    /**
+     * 会话是否已经落库；内存里没有这个会话时按已落库处理。
+     *
+     * Upstream 3.3.4 keeps this flag on the session (`ConversationSession.existsInDatabase`);
+     * the fork's session class predates that field, so the ids confirmed written are tracked
+     * here instead. Same semantics for the one caller (draft flush): a conversation that only
+     * ever lived in memory is not worth a draft.
+     */
+    fun isConversationPersisted(conversationId: Uuid): Boolean =
+        sessions[conversationId] == null || conversationId in persistedConversationIds
 
     suspend fun initializeConversation(conversationId: Uuid) {
         getOrCreateSession(conversationId) // 确保 session 存在
@@ -3252,6 +3283,12 @@ class ChatService(
         runCatching { stopGeneration(conversationId) }
         conversationRepo.deleteConversation(conversation)
         removeSession(conversationId)
+        persistedConversationIds.remove(conversationId)
+        // 草稿和附件随会话一起删掉；还开着这个会话的页面据此清空输入框
+        draftStore.discard(conversationId)
+        _conversationDeletedFlow.emit(conversationId)
+        // 后台命令随会话一起终止, 撤销删除也不会恢复; 终止要等宽限期, 不阻塞删除
+        appScope.launch { backgroundShellManager.killConversation(conversationId) }
     }
 
     /** Room write shared by explicit saves and stream snapshots. Caller holds the persistence mutex. */
@@ -3293,6 +3330,7 @@ class ChatService(
 
         // 删除消息或切换分支也可能解除工具审批阻塞，保存成功后重新检查队列。
         // 调度器仍会检查当前生成任务、待审批工具、暂停状态及编辑占位。
+        persistedConversationIds.add(conversationId)
         dispatchInbox(conversationId)
         return true
     }

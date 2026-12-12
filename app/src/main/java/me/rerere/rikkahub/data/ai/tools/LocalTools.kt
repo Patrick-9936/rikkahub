@@ -29,6 +29,7 @@ import me.rerere.rikkahub.data.ai.tools.local.audioInfoTool
 import me.rerere.rikkahub.data.ai.tools.local.batteryTool
 import me.rerere.rikkahub.data.ai.tools.local.buildChartDisplayTool
 import me.rerere.rikkahub.data.ai.tools.local.buildJavascriptTool
+import me.rerere.rikkahub.data.ai.tools.local.buildPhoneUseTool
 import me.rerere.rikkahub.data.ai.tools.local.callLogTool
 import me.rerere.rikkahub.data.ai.tools.local.cameraPhotoTool
 import me.rerere.rikkahub.data.ai.tools.local.clickNodeTool
@@ -119,6 +120,9 @@ import me.rerere.rikkahub.data.ai.tools.local.webFetchTool
 import me.rerere.rikkahub.data.ai.tools.local.webExtractTool
 import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
+import me.rerere.rikkahub.phoneuse.PhoneUseManager
+import me.rerere.rikkahub.phoneuse.isFloatingChatWindowOn
+import me.rerere.rikkahub.phoneuse.isPhoneUseCheckedInSystem
 import me.rerere.rikkahub.utils.readClipboardText
 import me.rerere.rikkahub.utils.writeClipboardText
 import java.time.ZonedDateTime
@@ -203,6 +207,9 @@ sealed class LocalToolOption {
 
     // upstream 2.5.6 — chart rendering group (tool lives in local/ChartDisplayTool.kt)
     @Serializable @SerialName("chart_display")        data object ChartDisplay        : LocalToolOption()
+
+    // upstream 3.3.4 — Phone Use: accessibility-driven screen control (local/PhoneUseTool.kt)
+    @Serializable @SerialName("phone_use")            data object PhoneUse            : LocalToolOption()
 }
 
 /**
@@ -369,6 +376,9 @@ class LocalTools(
     private val okHttpClient: okhttp3.OkHttpClient,
     // agent-keyboard IPC client — backs the keyboard_* tools (drives the active text field).
     private val keyboardApiClient: me.rerere.rikkahub.data.keyboard.KeyboardApiClient,
+    // Phone Use — accessibility service bridge + chat-file store for screenshots it saves.
+    private val phoneUseManager: PhoneUseManager,
+    private val filesManager: me.rerere.rikkahub.data.files.FilesManager,
 ) {
     // eval_javascript lives in local/JavascriptTool.kt (quickjs-kt engine, shared with the
     // upstream shell fetch path). Fork-side bounds — 5 s wall clock, 64 MiB heap — travel
@@ -598,6 +608,25 @@ class LocalTools(
                     )
                 )
             }
+        )
+    }
+
+    // Phone Use — screenshots, taps, swipes and key presses through the accessibility service.
+    // Gated at registration time on the channel (GitHub builds only) and SDK level, so a
+    // restored backup that had it on can't enable it where the service doesn't exist.
+    val phoneUseTool by lazy {
+        buildPhoneUseTool(
+            ownPackageName = context.packageName,
+            manager = phoneUseManager,
+            isFloatingWindowOn = { isFloatingChatWindowOn(context, settingsStore.settingsFlow.value) },
+            isCheckedInSystem = { isPhoneUseCheckedInSystem(context) },
+            saveScreenshot = { bytes ->
+                filesManager.createChatFilesByByteArrays(
+                    byteArrays = listOf(bytes),
+                    displayName = "screenshot.jpg",
+                    mimeType = "image/jpeg",
+                ).first().toString()
+            },
         )
     }
 
@@ -954,6 +983,11 @@ class LocalTools(
             tools.add(keyboardEditorInfoTool(keyboardApiClient))
             tools.add(keyboardSetCursorTool(keyboardApiClient))
             tools.add(keyboardSelectRangeTool(keyboardApiClient))
+        }
+        // Unsupported channel / SDK: don't hand out a tool the service can't back, even if a
+        // restored backup had it switched on.
+        if (options.contains(LocalToolOption.PhoneUse) && PhoneUseManager.isSupported) {
+            tools.add(phoneUseTool)
         }
         // Centralised opt-in to needsApproval. Tool factories themselves don't have to know
         // whether their op is destructive — ToolApprovalDefaults is the single source of
