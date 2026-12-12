@@ -41,6 +41,7 @@ import me.rerere.ai.ui.ImageGenerationItem
 import me.rerere.ai.ui.StreamChunk
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.ai.provider.ProviderQuota
 
 private const val TAG = "AICoreProvider"
 
@@ -59,8 +60,8 @@ class AICoreProvider(private val context: Context) : Provider<ProviderSetting.AI
     override suspend fun listModels(providerSetting: ProviderSetting.AICore): List<Model> =
         AICORE_DEFAULT_MODELS
 
-    override suspend fun getBalance(providerSetting: ProviderSetting.AICore): String =
-        "On-device — no API balance"
+    // On-device модель: баланса нет, квоту не запрашиваем.
+    override suspend fun getQuota(providerSetting: ProviderSetting.AICore): ProviderQuota? = null
 
     override suspend fun streamText(
         providerSetting: ProviderSetting.AICore,
