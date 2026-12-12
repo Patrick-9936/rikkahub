@@ -57,6 +57,7 @@ import me.rerere.ai.util.configureReferHeaders
 import me.rerere.ai.util.configureSessionHeaders
 import me.rerere.ai.util.encodeBase64
 import me.rerere.ai.util.json
+import me.rerere.ai.util.logRequestBody
 import me.rerere.ai.util.mergeCustomBody
 import me.rerere.ai.util.mergeCustomHeaders
 import me.rerere.ai.util.parseErrorDetail
@@ -244,7 +245,7 @@ class ResponseAPI(
             .build()
 
         if (Logging.isDebugLoggingEnabled()) {
-            Log.i(TAG, "generateText: ${json.encodeToString(redactSecrets(requestBody))}")
+            logRequestBody(TAG, "generateText") { json.encodeToString(redactSecrets(requestBody)) }
         }
 
         // await() waits for the response headers; reading the body can still block.
@@ -278,7 +279,7 @@ class ResponseAPI(
             .build()
 
         if (Logging.isDebugLoggingEnabled()) {
-            Log.i(TAG, "streamText: ${json.encodeToString(redactSecrets(requestBody))}")
+            logRequestBody(TAG, "streamText") { json.encodeToString(redactSecrets(requestBody)) }
         }
 
         val completionReceived = AtomicBoolean(false)

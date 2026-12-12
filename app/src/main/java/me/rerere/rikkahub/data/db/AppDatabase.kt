@@ -81,7 +81,7 @@ import me.rerere.rikkahub.workflow.db.WorkflowRunEntity
         FolderEntity::class,
         UsageRecordEntity::class,
     ],
-    version = 33,
+    version = 34,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -137,6 +137,15 @@ import me.rerere.rikkahub.workflow.db.WorkflowRunEntity
         // their AutoMigration(31 -> 32) turned into a checked ADD COLUMN: issue #105 showed that
         // an unconditional ADD COLUMN kills the app on every launch when the column is already
         // there. Fork tables are untouched by both steps above.
+        // v34: upstream 3.3.4. Two changes land here, both folded into the hand-written
+        // Migration_33_34 (registered in AppDatabaseFactory):
+        //   * their 32 -> 33 — message_node index (conversation_id) is replaced by
+        //     (conversation_id, node_index). The fork never had it at 33 (its 32 -> 33 is the
+        //     SSH step above), so the index swap happens here instead;
+        //   * their 33 -> 34 — workspaces.storage_mounts (TEXT NOT NULL DEFAULT '[]').
+        // Upstream ships the second one as `AutoMigration(33 -> 34)`; the fork keeps it
+        // hand-written and guarded for the same issue #105 reason: a restored upstream backup
+        // can already carry the column. Fork tables are untouched by this step.
     ]
 )
 @TypeConverters(TokenUsageConverter::class)

@@ -29,9 +29,11 @@ import me.rerere.common.android.Logging
 import me.rerere.common.android.appTempFolder
 import me.rerere.rikkahub.data.ai.MemoryConsolidationScheduler
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.files.ChatDraftStore
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.remote.ModelsDevUpdater
+import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.data.sync.BackupManager
@@ -109,6 +111,9 @@ class RikkaHubApp : Application() {
 
         // sync upload files to DB
         syncManagedFiles()
+
+        // 清理回不去的新会话留下的输入草稿
+        pruneChatDrafts()
 
         // Extract builtin skills from assets after install/update
         extractBuiltinSkills()
@@ -503,6 +508,17 @@ class RikkaHubApp : Application() {
                 if (dir.exists()) {
                     dir.deleteRecursively()
                 }
+            }
+        }
+    }
+
+    private fun pruneChatDrafts() {
+        get<AppScope>().launch(Dispatchers.IO) {
+            runCatching {
+                val conversationRepo = get<ConversationRepository>()
+                get<ChatDraftStore>().pruneUnsaved { conversationRepo.existsConversationById(it) }
+            }.onFailure {
+                Log.e(TAG, "pruneChatDrafts failed", it)
             }
         }
     }

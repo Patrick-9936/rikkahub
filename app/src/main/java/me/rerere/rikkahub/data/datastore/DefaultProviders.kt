@@ -22,6 +22,9 @@ val DEFAULT_CODEX_PROVIDER_ID = Uuid.parse("7ce7e322-b995-4b0c-9d48-42e08dcfcdda
 val DEFAULT_GROK_PROVIDER_ID = Uuid.parse("8f3e1d20-4b6a-4c9e-a1f2-9d5c7e0b3a44")
 val DEFAULT_GEMINI_OAUTH_PROVIDER_ID = Uuid.parse("2b6c1f84-73ad-4e35-b0c7-1a9e4d5f8c21")
 
+/** 内置 DeepSeek 提供商，快速入门页的迁移流程会直接跳到它 */
+val DEEPSEEK_PROVIDER_ID = Uuid.parse("f099ad5b-ef03-446d-8e78-7e36787f780b")
+
 val DEFAULT_PROVIDERS = listOf(
     ProviderSetting.AICore(
         // On-device provider sits at the top of the list so the agent's primary surface for
@@ -174,12 +177,14 @@ val DEFAULT_PROVIDERS = listOf(
         name = "APIMart",
         baseUrl = "https://api.apimart.ai/v1",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true,
         description = {
             Text(
                 text = buildAnnotatedString {
-                    append("APIMart 是专注 AI 图片/视频生成的低价 API 平台，GPT-Image-2 低至 $0.006/张，1 美元可出图 160+ 张。图片、视频一套异步 API 通吃，提交任务拿 ID、回调取结果，跑批万张不超时、换模型不改代码。按量付费、无月费。")
+                    append(
+                        "APIMart 是专注 AI 图片/视频生成的低价 API 平台，GPT-Image-2 低至 $0.006/张，1 美元可出图 160+ 张。图片、视频一套异步 API 通吃，提交任务拿 ID、回调取结果，跑批万张不超时、换模型不改代码。按量付费、无月费。"
+                    )
                     appendLine()
                     withLink(LinkAnnotation.Url("https://go.apimart.ai/gh-rikkahub")) {
                         withStyle(SpanStyle(MaterialTheme.colorScheme.primary)) {
@@ -210,7 +215,7 @@ val DEFAULT_PROVIDERS = listOf(
         },
     ),
     ProviderSetting.OpenAI(
-        id = Uuid.parse("f099ad5b-ef03-446d-8e78-7e36787f780b"),
+        id = DEEPSEEK_PROVIDER_ID,
         name = "DeepSeek",
         baseUrl = "https://api.deepseek.com/v1",
         apiKey = "",
@@ -253,7 +258,7 @@ val DEFAULT_PROVIDERS = listOf(
         name = "Vercel AI Gateway",
         baseUrl = "https://ai-gateway.vercel.sh/v1",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true,
         quotaQuery = QuotaQuery(
             enabled = true,
@@ -266,7 +271,7 @@ val DEFAULT_PROVIDERS = listOf(
         name = "阿里云百炼",
         baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true
     ),
     ProviderSetting.OpenAI(
@@ -274,7 +279,7 @@ val DEFAULT_PROVIDERS = listOf(
         name = "火山引擎",
         baseUrl = "https://ark.cn-beijing.volces.com/api/v3",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true
     ),
     ProviderSetting.OpenAI(
@@ -282,7 +287,7 @@ val DEFAULT_PROVIDERS = listOf(
         name = "智谱AI开放平台",
         baseUrl = "https://open.bigmodel.cn/api/paas/v4",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true
     ),
     ProviderSetting.OpenAI(
@@ -290,7 +295,7 @@ val DEFAULT_PROVIDERS = listOf(
         name = "阶跃星辰",
         baseUrl = "https://api.stepfun.com/v1",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true
     ),
     ProviderSetting.OpenAI(
@@ -298,7 +303,7 @@ val DEFAULT_PROVIDERS = listOf(
         name = "302.AI",
         baseUrl = "https://api.302.ai/v1",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true,
         description = {
             Text(
@@ -318,7 +323,7 @@ val DEFAULT_PROVIDERS = listOf(
         name = "腾讯Hunyuan",
         baseUrl = "https://tokenhub.tencentmaas.com/v1",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true
     ),
     ProviderSetting.OpenAI(
@@ -326,7 +331,7 @@ val DEFAULT_PROVIDERS = listOf(
         name = "xAI",
         baseUrl = "https://api.x.ai/v1",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true,
         useResponseApi = true,
     ),
@@ -335,12 +340,14 @@ val DEFAULT_PROVIDERS = listOf(
         name = "随想AI网关",
         baseUrl = "https://sui-xiang.com/v1",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true,
         description = {
             Text(
                 text = buildAnnotatedString {
-                    append("可靠高效的 API 中继服务，提供 Claude、Codex、Gemini 等中继服务。注重隐私·无数据倒卖·无模型掺水，充值额度 1:1，按量付费。多线路冗余、跨区域容灾、自动故障切换，长链路 SSE 不中断。\n")
+                    append(
+                        "可靠高效的 API 中继服务，提供 Claude、Codex、Gemini 等中继服务。注重隐私·无数据倒卖·无模型掺水，充值额度 1:1，按量付费。多线路冗余、跨区域容灾、自动故障切换，长链路 SSE 不中断。\n"
+                    )
                     append("官网：")
                     withLink(LinkAnnotation.Url("https://sui-xiang.com")) {
                         withStyle(SpanStyle(MaterialTheme.colorScheme.primary)) {
@@ -361,12 +368,14 @@ val DEFAULT_PROVIDERS = listOf(
         name = "MaruCode",
         baseUrl = "https://api.muteki.site/v1",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true,
         description = {
             Text(
                 text = buildAnnotatedString {
-                    append("MaruCode 是一家偶尔做做慈善的小破站 API，自营号池，主要提供 Codex、Claude Code、GPT Image 等主流模型，支持 Websocket 协议，明码标价(Codex 0.25x, CC 1.5x)，透明汇率(1:1)。")
+                    append(
+                        "MaruCode 是一家偶尔做做慈善的小破站 API，自营号池，主要提供 Codex、Claude Code、GPT Image 等主流模型，支持 Websocket 协议，明码标价(Codex 0.25x, CC 1.5x)，透明汇率(1:1)。"
+                    )
                     appendLine()
                     withLink(LinkAnnotation.Url("https://api.muteki.site/register?aff=Rikkahub&promo=Rikkahub")) {
                         withStyle(SpanStyle(MaterialTheme.colorScheme.primary)) {
@@ -384,12 +393,37 @@ val DEFAULT_PROVIDERS = listOf(
         },
         useResponseApi = true,
     ),
+    ProviderSetting.OpenAI(
+        id = Uuid.parse("3de58b04-7ac6-4f25-8880-2e2638aeb1d6"),
+        name = "STA1N API🍪",
+        baseUrl = "https://sta1n.ai/v1",
+        apiKey = "",
+        enabled = true,
+        builtIn = true,
+        description = {
+            Text(
+                text = buildAnnotatedString {
+                    append("主要为 RP 玩家服务的站点")
+                    appendLine()
+                    append("官网：")
+                    withLink(LinkAnnotation.Url("https://sta1n.ai")) {
+                        withStyle(SpanStyle(MaterialTheme.colorScheme.primary)) {
+                            append("https://sta1n.ai")
+                        }
+                    }
+                }
+            )
+        },
+        shortDescription = {
+            Text("主要为 RP 玩家服务的站点")
+        },
+    ),
     ProviderSetting.Claude(
         id = Uuid.parse("b4deabea-20fb-4101-a74c-65679c7e4754"),
         name = "MiniMax",
         baseUrl = "https://api.minimaxi.com/anthropic/v1",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true,
     ),
     ProviderSetting.OpenAI(
@@ -397,7 +431,7 @@ val DEFAULT_PROVIDERS = listOf(
         name = "MIMO",
         baseUrl = "https://api.xiaomimimo.com/v1",
         apiKey = "",
-        enabled = false,
+        enabled = true,
         builtIn = true,
     ),
     ProviderSetting.OpenAI(

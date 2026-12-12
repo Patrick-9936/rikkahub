@@ -1,15 +1,21 @@
 package me.rerere.rikkahub.ui.components.ai
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -23,12 +29,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Deferred
+import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Add01
+import me.rerere.hugeicons.stroke.Remove01
 import me.rerere.rikkahub.R
-import me.rerere.ui.components.OutlinedNumberInput
 
 @Composable
 fun CompressContextDialog(
@@ -38,7 +48,9 @@ fun CompressContextDialog(
 ) {
     var additionalPrompt by remember { mutableStateOf("") }
     var targetTokensK by remember(defaultTargetTokens) { mutableStateOf("") }
-    var keepRecentMessages by remember { mutableStateOf(32) }
+    // 保留的消息不参与压缩、原样留在摘要之后；填 0 压缩全部，最能命中提示词缓存
+    var keepRecentText by remember { mutableStateOf("32") }
+    val keepRecentMessages = keepRecentText.toIntOrNull() ?: 0
     var currentDeferred by remember { mutableStateOf<Deferred<Result<Unit>>?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val isLoading = currentDeferred?.isActive == true
@@ -114,18 +126,54 @@ fun CompressContextDialog(
                     )
 
                     // Keep recent messages input
-                    OutlinedNumberInput(
-                        value = keepRecentMessages,
-                        onValueChange = { keepRecentMessages = it },
-                        label = stringResource(R.string.chat_page_compress_keep_recent),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    // 保留的消息不参与压缩、原样留在摘要之后；填 0 压缩全部，最能命中提示词缓存
-                    Text(
-                        text = stringResource(R.string.chat_page_compress_keep_recent_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.chat_page_compress_keep_recent),
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            FilledTonalIconButton(
+                                onClick = { keepRecentText = (keepRecentMessages - 1).toString() },
+                                enabled = keepRecentMessages > 0,
+                            ) {
+                                Icon(HugeIcons.Remove01, contentDescription = "Decrease")
+                            }
+                            BasicTextField(
+                                value = keepRecentText,
+                                onValueChange = { input ->
+                                    val digits = input.filter { it.isDigit() }.take(4)
+                                    keepRecentText = digits.trimStart('0').ifEmpty { digits.take(1) }
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                textStyle = MaterialTheme.typography.titleMediumEmphasized.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .width(56.dp)
+                                    .background(
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        shape = RoundedCornerShape(12.dp),
+                                    )
+                                    .padding(vertical = 8.dp),
+                            )
+                            FilledTonalIconButton(onClick = { keepRecentText = (keepRecentMessages + 1).toString() }) {
+                                Icon(HugeIcons.Add01, contentDescription = "Increase")
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.chat_page_compress_keep_recent_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
                     // Additional context input
                     OutlinedTextField(

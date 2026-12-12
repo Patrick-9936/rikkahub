@@ -16,6 +16,7 @@ import me.rerere.rikkahub.data.repository.TelegramChatRepository
 import me.rerere.rikkahub.data.notifications.NotificationListenerPreferences
 import me.rerere.rikkahub.data.telegram.TelegramBotClient
 import me.rerere.rikkahub.data.telegram.TelegramBotPreferences
+import me.rerere.rikkahub.phoneuse.PhoneUseManager
 import me.rerere.rikkahub.service.BackgroundShellManager
 import me.rerere.rikkahub.service.ChatFloatingTracker
 import me.rerere.rikkahub.service.ChatService
@@ -174,6 +175,11 @@ val appModule = module {
 
     single { me.rerere.rikkahub.data.keyboard.KeyboardApiClient(get()) }
 
+    // Phone Use — accessibility-driven screen control. The service registers its controller
+    // in this manager; tools and the settings page read it back. Constructed eagerly but it
+    // has no dependencies, so no DI cycle.
+    single { PhoneUseManager() }
+
     single {
         LocalTools(
             context = get(),
@@ -209,6 +215,8 @@ val appModule = module {
             storageVolumeGrantStore = get(),
             okHttpClient = get(),
             keyboardApiClient = get(),
+            phoneUseManager = get(),
+            filesManager = get(),
         )
     }
 
@@ -263,6 +271,7 @@ val appModule = module {
             context = get(),
             appScope = get(),
             tracker = get(),
+            phoneUseManager = get(),
             lazyChatService = lazy { get() },
         )
     }
@@ -322,6 +331,7 @@ val appModule = module {
             workspaceRepository = get(),
             folderRepository = get(),
             backgroundShellManager = get(),
+            draftStore = get(),
         )
     }
 
