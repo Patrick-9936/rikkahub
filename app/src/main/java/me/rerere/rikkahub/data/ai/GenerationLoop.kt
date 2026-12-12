@@ -59,7 +59,7 @@ import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.memoryId
 import me.rerere.rikkahub.service.AgentOverlay
-import me.rerere.rikkahub.service.AgentTurnTracker
+import me.rerere.rikkahub.data.ai.AgentTurnTracker
 import me.rerere.rikkahub.service.RikkaAccessibilityService
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
