@@ -8,6 +8,7 @@ import me.rerere.ai.agent.AgentRequest
 import me.rerere.ai.agent.RetryPolicy
 import me.rerere.ai.agent.StepRequest
 import me.rerere.ai.agent.withRetry
+import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.Model
@@ -15,9 +16,11 @@ import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
 import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.limitContext
 import me.rerere.rikkahub.R
-import me.rerere.rikkahub.data.ai.prompts.buildMemoryPrompt
+import me.rerere.rikkahub.data.ai.agent.RetryingProvider
+import me.rerere.rikkahub.data.ai.agent.forkRetryPolicy
 import me.rerere.rikkahub.data.ai.tools.ChatToolFactory
 import me.rerere.rikkahub.data.ai.transformers.Base64ImageToLocalFileTransformer
 import me.rerere.rikkahub.data.ai.transformers.DocumentAsPromptTransformer
@@ -42,6 +45,7 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.MemoryFile
 import me.rerere.rikkahub.data.model.getAssistantOf
 import me.rerere.rikkahub.data.model.getChatModelOf
+import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
 import me.rerere.rikkahub.data.repository.memoryId
@@ -49,6 +53,13 @@ import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatRequestFactory"
+
+/**
+ * Сколько последних мессаг с картинками из результатов тулов остаётся в промпте как есть.
+ * 2 — минимум для цикла «посмотреть скриншот, сделать действие, снять новый»: нужны и
+ * предыдущий, и текущий, всё старшее уже перекрыто.
+ */
+private const val IMAGE_KEEP_LAST_N_TOOL_RESULTS = 2
 
 /**
  * 一轮对话的请求上下文，按会话固定的配置解析一次。
@@ -74,6 +85,8 @@ class ChatRequestFactory(
     private val providerManager: ProviderManager,
     private val chatToolFactory: ChatToolFactory,
     private val memoryRepository: MemoryRepository,
+    private val conversationRepository: ConversationRepository,
+    private val systemPromptBuilder: SystemPromptBuilder,
     templateTransformer: TemplateTransformer,
     workspaceRepository: WorkspaceRepository,
 ) {
@@ -126,19 +139,20 @@ class ChatRequestFactory(
         turn: ChatTurnContext,
         messages: List<UIMessage>,
         processingStatus: MutableStateFlow<String?>,
+        systemAddendum: String? = null,
     ): Pair<AgentRequest, AgentHooks> {
         val request = AgentRequest(
-            provider = providerManager.getProviderByType(turn.providerSetting),
+            provider = RetryingProvider(providerManager.getProviderByType(turn.providerSetting)),
             providerSetting = turn.providerSetting,
             messages = messages,
             tools = turn.tools,
             stream = turn.assistant.streamOutput,
-            retry = turn.settings.retryPolicy(),
+            retry = forkRetryPolicy(turn.settings),
         )
         val hooks = object : AgentHooks {
             override suspend fun prepareStep(messages: List<UIMessage>): StepRequest {
                 Log.i(TAG, "prepareStep: ${turn.model.id}")
-                return buildStep(turn, messages, processingStatus)
+                return buildStep(turn, messages, processingStatus, systemAddendum)
             }
 
             override suspend fun previewStep(message: UIMessage, newPartsFrom: Int) =
@@ -191,63 +205,180 @@ class ChatRequestFactory(
         turn: ChatTurnContext,
         messages: List<UIMessage>,
         processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
-    ): StepRequest {
-        val assistant = turn.assistant
-        val requestMessages = buildList {
-            val system = buildString {
-                val effectiveSystemPrompt =
-                    if (assistant.allowConversationSystemPrompt && !turn.conversationSystemPrompt.isNullOrBlank()) {
-                        turn.conversationSystemPrompt
-                    } else {
-                        assistant.systemPrompt
-                    }
-                if (effectiveSystemPrompt.isNotBlank()) {
-                    append(effectiveSystemPrompt)
-                }
+        systemAddendum: String? = null,
+    ): StepRequest = buildAgentStep(
+        context = context,
+        settings = turn.settings,
+        assistant = turn.assistant,
+        model = turn.model,
+        systemPromptBuilder = systemPromptBuilder,
+        conversationRepository = conversationRepository,
+        conversationId = turn.conversationId,
+        conversationSystemPrompt = turn.conversationSystemPrompt,
+        systemAddendum = systemAddendum,
+        memories = turn.memories,
+        tools = turn.tools,
+        messages = messages,
+        transformers = inputTransformers,
+        processingStatus = processingStatus,
+        conversationModeInjectionIds = emptySet(),
+        conversationLorebookIds = emptySet(),
+        workspaceCwd = turn.workspaceCwd,
+    )
+}
 
-                // 记忆
-                if (assistant.enableMemory) {
-                    appendLine()
-                    append(buildMemoryPrompt(turn.memories))
-                }
-                // 工具prompt
-                turn.tools.forEach { tool ->
-                    appendLine()
-                    append(tool.systemPrompt(turn.model, messages))
-                }
-            }
-            if (system.isNotBlank()) {
-                add(UIMessage.system(prompt = system).copy(isSynthetic = true))
-            }
-            addAll(messages.limitContext(assistant.contextMessageLimit))
-        }.transforms(
-            transformers = inputTransformers,
-            context = context,
-            model = turn.model,
-            assistant = assistant,
-            settings = turn.settings,
-            processingStatus = processingStatus,
-            workspaceCwd = turn.workspaceCwd,
-        )
-        val params = TextGenerationParams(
-            model = turn.model,
-            temperature = assistant.temperature,
-            topP = assistant.topP,
-            maxTokens = assistant.maxTokens,
-            tools = turn.tools,
-            reasoningLevel = assistant.reasoningLevel,
-            customHeaders = buildList {
-                addAll(assistant.customHeaders)
-                addAll(turn.model.customHeaders)
-            },
-            customBody = buildList {
-                addAll(assistant.customBodies)
-                addAll(turn.model.customBodies)
-            },
-            sessionId = turn.conversationId.toString(),
-        )
-        return StepRequest(requestMessages, params)
+/**
+ * 一步请求：[messages] 是历史加上本轮的助手消息（第一步可能还没有）。
+ *
+ * Единственная сборка промпта: и `ChatRequestFactory`, и адаптер движка (`GenerationLoop`)
+ * ходят сюда, поэтому паритет секций (stable/volatile, память, недавние чаты, addendum,
+ * промпты тулов) держится по построению, а не двумя похожими копиями.
+ */
+internal suspend fun buildAgentStep(
+    context: Context,
+    settings: Settings,
+    assistant: Assistant,
+    model: Model,
+    systemPromptBuilder: SystemPromptBuilder,
+    conversationRepository: ConversationRepository,
+    conversationId: Uuid,
+    conversationSystemPrompt: String?,
+    systemAddendum: String?,
+    memories: List<MemoryFile>,
+    tools: List<Tool>,
+    messages: List<UIMessage>,
+    transformers: List<InputMessageTransformer>,
+    processingStatus: MutableStateFlow<String?>,
+    conversationModeInjectionIds: Set<Uuid>,
+    conversationLorebookIds: Set<Uuid>,
+    workspaceCwd: String?,
+): StepRequest {
+    val recentChatsPrompt = if (assistant.enableRecentChatsReference) {
+        buildRecentChatsPrompt(assistant, conversationRepository)
+    } else {
+        ""
     }
+    val systemMessage = buildSystemMessage(
+        systemPromptBuilder = systemPromptBuilder,
+        assistant = assistant,
+        conversationSystemPrompt = conversationSystemPrompt,
+        memories = memories,
+        recentChatsPrompt = recentChatsPrompt,
+        toolPrompts = tools.map { tool -> tool.systemPrompt(model, messages) },
+        systemAddendum = systemAddendum,
+    )
+    val requestMessages = buildList {
+        if (systemMessage != null) add(systemMessage)
+        // Форковый multi-part system prompt плюс старение tool-картинок поверх upstream-ового
+        // ступенчатого limitContext (он сохраняет кеш промпта лучше, чем обрезка по одной мессаге).
+        addAll(messages.limitContext(assistant.contextMessageLimit).ageOldToolImages())
+    }.transforms(
+        transformers = transformers,
+        context = context,
+        model = model,
+        assistant = assistant,
+        settings = settings,
+        conversationModeInjectionIds = conversationModeInjectionIds,
+        conversationLorebookIds = conversationLorebookIds,
+        processingStatus = processingStatus,
+        workspaceCwd = workspaceCwd,
+    )
+    return StepRequest(requestMessages, buildTextGenerationParams(model, assistant, tools, conversationId))
+}
+
+/**
+ * Системное сообщение из двух `Text`-частей: stable (промпт ассистента + тулы) и volatile
+ * (память, недавние чаты, addendum). Разделение — единственное, что даёт кеш промпта при
+ * включённой памяти: провайдерский cache_control ставится на границу этих частей.
+ *
+ * @return null, если обе части пусты — тогда системного сообщения в запросе нет вовсе.
+ */
+internal fun buildSystemMessage(
+    systemPromptBuilder: SystemPromptBuilder,
+    assistant: Assistant,
+    conversationSystemPrompt: String?,
+    memories: List<MemoryFile>,
+    recentChatsPrompt: String,
+    toolPrompts: List<String>,
+    systemAddendum: String?,
+): UIMessage? {
+    // Промпт уровня беседы (upstream) перекрывает промпт ассистента, если ассистент это разрешает.
+    val effectiveSystemPrompt =
+        if (assistant.allowConversationSystemPrompt && !conversationSystemPrompt.isNullOrBlank()) {
+            conversationSystemPrompt
+        } else {
+            assistant.systemPrompt
+        }
+    val memoryPrompt = if (assistant.enableMemory) buildMemoryPrompt(memories) else ""
+    val (stableSystem, volatileSystem) = systemPromptBuilder.buildSections(
+        assistantPrompt = effectiveSystemPrompt,
+        memoryPrompt = memoryPrompt,
+        recentChatsPrompt = recentChatsPrompt,
+        toolPrompts = toolPrompts,
+        systemAddendum = systemAddendum,
+    )
+    val systemParts = buildList {
+        if (stableSystem.isNotBlank()) add(UIMessagePart.Text(stableSystem))
+        if (volatileSystem.isNotBlank()) add(UIMessagePart.Text(volatileSystem))
+    }
+    if (systemParts.isEmpty()) return null
+    return UIMessage(role = MessageRole.SYSTEM, parts = systemParts, isSynthetic = true)
+}
+
+/** Параметры запроса на шаг: одинаковые у диалога и у сжатия, иначе префикс промпта не совпадёт. */
+internal fun buildTextGenerationParams(
+    model: Model,
+    assistant: Assistant,
+    tools: List<Tool>,
+    sessionId: Uuid,
+): TextGenerationParams = TextGenerationParams(
+    model = model,
+    temperature = assistant.temperature,
+    topP = assistant.topP,
+    maxTokens = assistant.maxTokens,
+    tools = tools,
+    reasoningLevel = assistant.reasoningLevel,
+    customHeaders = buildList {
+        addAll(assistant.customHeaders)
+        addAll(model.customHeaders)
+    },
+    customBody = buildList {
+        addAll(assistant.customBodies)
+        addAll(model.customBodies)
+    },
+    sessionId = sessionId.toString(),
+)
+
+/**
+ * Заменяет `Image` в старых результатах тулов короткой текстовой пометкой, чтобы те же JPEG
+ * не кодировались в base64 на каждом следующем шаге. Последние [IMAGE_KEEP_LAST_N_TOOL_RESULTS]
+ * мессаг с картинками из тулов остаются как есть; загрузки пользователя (`role=USER`) и
+ * сгенерированные моделью картинки не трогаем — это вход и продукт, а не промежуточное состояние.
+ */
+internal fun List<UIMessage>.ageOldToolImages(): List<UIMessage> {
+    var toolResultsWithImagesSeen = 0
+    return this.asReversed().map { msg ->
+        if (msg.role == MessageRole.USER) return@map msg
+        val hasImageInTool = msg.parts.any { p ->
+            p is UIMessagePart.Tool && p.output.any { it is UIMessagePart.Image }
+        }
+        if (!hasImageInTool) return@map msg
+        toolResultsWithImagesSeen++
+        if (toolResultsWithImagesSeen <= IMAGE_KEEP_LAST_N_TOOL_RESULTS) return@map msg
+        val newParts = msg.parts.map { part ->
+            if (part is UIMessagePart.Tool) {
+                val newOutput = part.output.map { o ->
+                    if (o is UIMessagePart.Image) {
+                        UIMessagePart.Text(
+                            "[image elided — original at ${o.url}; superseded by newer screenshots]"
+                        )
+                    } else o
+                }
+                part.copy(output = newOutput)
+            } else part
+        }
+        msg.copy(parts = newParts)
+    }.asReversed()
 }
 
 /**

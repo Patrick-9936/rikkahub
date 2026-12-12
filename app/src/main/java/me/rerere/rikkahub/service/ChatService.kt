@@ -1886,11 +1886,14 @@ class ChatService(
                         // interrupted_unknown_outcome). Without this, the marker stays in
                         // memory only and replay can't distinguish "freshly approved,
                         // never tried" from "interrupted mid-execute" → silent re-run.
+                        // Auto is included: a YOLO / allow-listed tool never reaches
+                        // Approved, and it carries the same side effects.
                         val needsImmediatePersist = chunk.messages.lastOrNull()?.parts?.any { p ->
                             p is UIMessagePart.Tool &&
                                 p.executionStartedAt != null &&
                                 p.output.isEmpty() &&
-                                p.approvalState is ToolApprovalState.Approved
+                                (p.approvalState is ToolApprovalState.Approved ||
+                                    p.approvalState is ToolApprovalState.Auto)
                         } ?: false
                         if (needsImmediatePersist) {
                             persistStreamingStateNow(conversationId)

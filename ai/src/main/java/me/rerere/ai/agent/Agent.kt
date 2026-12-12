@@ -6,7 +6,9 @@ import me.rerere.ai.core.Tool
 import me.rerere.ai.provider.Provider
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.ui.UIMessagePart
 
 /**
  * 一次 agent 运行的输入。
@@ -47,6 +49,22 @@ interface AgentHooks {
      * 下标 [newPartsFrom] 及之后的 part 是这一步新生成的；之前的来自更早的步骤，已经处理过一次。
      */
     suspend fun finishStep(message: UIMessage, newPartsFrom: Int): UIMessage = message
+
+    /**
+     * 每次循环开始时调用（请求模型之前，工具审批检查之前）。返回 false 结束本次运行，
+     * 原因为 [AgentFinishReason.StepLimitReached]，最后一条 [AgentEvent.MessageUpdated] 就是当前内容。
+     *
+     * [steps] 是已经请求过模型的次数，第一步为 0。
+     */
+    suspend fun shouldContinue(steps: Int): Boolean = true
+
+    /**
+     * 执行每个工具之前调用，返回的 part 写回消息（会发出 [AgentEvent.MessageUpdated]）并交给执行分支。
+     *
+     * 可以在这里把工具改成 [ToolApprovalState.Denied]（执行分支随即产出拒绝信封，不会调用工具本身），
+     * 也可以写入 [UIMessagePart.Tool.executionStartedAt] 这类需要在执行前落盘的标记。
+     */
+    suspend fun beforeToolExecute(tool: UIMessagePart.Tool): UIMessagePart.Tool = tool
 }
 
 data class StepRequest(

@@ -1,5 +1,6 @@
 package me.rerere.ai.agent
 
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.datetime.TimeZone
@@ -20,8 +21,13 @@ import kotlin.time.Duration
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
+private const val TAG = "AgentLoop"
+
 // 输出为空的工具会被当成没执行过，之后每一步都会再执行一次，所以换成占位文本
 private const val EMPTY_TOOL_OUTPUT = "(no output)"
+private const val TOOL_FAILED = "tool_failed"
+private const val INVALID_TOOL_ARGS = "invalid_tool_args"
+private const val TOOL_NOT_FOUND = "tool_not_found"
 
 private class StreamChunkHandlingException(override val cause: Throwable) : RuntimeException(cause)
 
@@ -49,6 +55,12 @@ internal class AgentLoop(
     suspend fun run() {
         var steps = 0
         while (true) {
+            // 调用方要求结束时（墙钟预算、保护计数等）走和步数上限同一条出口，
+            // 最后一条 MessageUpdated 就是已产出的内容；还没有助手消息时没有可发的东西。
+            if (!hooks.shouldContinue(steps)) {
+                if (message != null) finish(AgentFinishReason.StepLimitReached)
+                return
+            }
             val current = message
             if (current != null && current.getTools().any { !it.isExecuted }) {
                 val pending = requestApprovals(current)
@@ -160,7 +172,24 @@ internal class AgentLoop(
     private suspend fun executeTools() {
         val tools = checkNotNull(message).getTools().filter { !it.isExecuted }
         for (tool in tools) {
-            val output = execute(tool)
+            // 钩子返回的 part 先写回消息再执行：执行前的状态（executionStartedAt、被改成 Denied）
+            // 因此能在副作用发生之前落到调用方手里，执行结果随后覆盖同一条 part 的 output。
+            val prepared = hooks.beforeToolExecute(tool)
+            if (prepared != tool) {
+                val current = checkNotNull(message)
+                update(
+                    current.copy(
+                        parts = current.parts.map { part ->
+                            if (part is UIMessagePart.Tool && part.toolCallId == prepared.toolCallId) {
+                                prepared
+                            } else {
+                                part
+                            }
+                        }
+                    )
+                )
+            }
+            val output = execute(prepared)
             val current = checkNotNull(message)
             update(
                 current.copy(
@@ -187,16 +216,36 @@ internal class AgentLoop(
             ToolApprovalState.Pending -> error("Tool ${tool.toolCallId} is still waiting for approval")
         }
 
-    private suspend fun runTool(tool: UIMessagePart.Tool): List<UIMessagePart> = try {
-        val definition = findTool(tool.toolName) ?: error("Tool ${tool.toolName} not found")
+    private suspend fun runTool(tool: UIMessagePart.Tool): List<UIMessagePart> {
+        // 找工具、解析参数失败都不是工具自身抛的异常，给模型单独的、带可用工具列表的说明
+        val definition = findTool(tool.toolName) ?: return errorEnvelope(
+            error = TOOL_NOT_FOUND,
+            detail = "Tool ${tool.toolName} not found. " +
+                "Available: ${request.tools.joinToString(", ") { it.name }.take(1_500)}",
+        )
         val args = runCatching { json.parseToJsonElement(tool.input.ifBlank { "{}" }) }
-            .getOrElse { error("Invalid tool arguments JSON for ${tool.toolName}: ${it.message}") }
-        definition.execute(args).ifEmpty { listOf(UIMessagePart.Text(EMPTY_TOOL_OUTPUT)) }
-    } catch (e: CancellationException) {
-        // 取消必须向上传播，否则停止生成会被误报为工具执行错误
-        throw e
-    } catch (e: Throwable) {
-        errorOutput("[${e.javaClass.name}] ${e.message}\n${e.stackTraceToString()}")
+            .getOrElse {
+                return errorEnvelope(
+                    error = INVALID_TOOL_ARGS,
+                    detail = "Invalid tool arguments JSON for ${tool.toolName}: " +
+                        (it.message ?: it.javaClass.simpleName).take(200),
+                    exception = it.javaClass.simpleName,
+                )
+            }
+        return try {
+            definition.execute(args).ifEmpty { listOf(UIMessagePart.Text(EMPTY_TOOL_OUTPUT)) }
+        } catch (e: CancellationException) {
+            // 取消必须向上传播，否则停止生成会被误报为工具执行错误
+            throw e
+        } catch (e: Throwable) {
+            // 栈只进 logcat：带栈的 error 会白烧几百 token，模型也读不出有用信息
+            Log.w(TAG, "tool ${tool.toolName} failed", e)
+            errorEnvelope(
+                error = TOOL_FAILED,
+                detail = (e.message ?: e.javaClass.simpleName).take(500),
+                exception = e.javaClass.simpleName,
+            )
+        }
     }
 
     private fun findTool(name: String) = request.tools.find { it.name == name }
@@ -218,6 +267,21 @@ internal class AgentLoop(
 
 private fun errorOutput(error: String): List<UIMessagePart> =
     listOf(UIMessagePart.Text(buildJsonObject { put("error", error) }.toString()))
+
+// 工具失败/参数损坏/工具不存在这三类，模型只需要错误码、一句话说明和异常类名
+private fun errorEnvelope(
+    error: String,
+    detail: String,
+    exception: String? = null,
+): List<UIMessagePart> = listOf(
+    UIMessagePart.Text(
+        buildJsonObject {
+            put("error", error)
+            put("detail", detail)
+            if (exception != null) put("exception", exception)
+        }.toString()
+    )
+)
 
 // 把本步的 usage 和生成耗时累加到之前步骤的统计上；接收者只带本步的 usage
 private fun UIMessage.withStepStats(stepBase: UIMessage, stepTime: Duration): UIMessage = copy(

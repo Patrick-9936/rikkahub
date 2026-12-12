@@ -4,6 +4,8 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import me.rerere.ai.provider.providers.openai.ResponseStreamErrorException
 import me.rerere.ai.util.HttpException
+import me.rerere.rikkahub.data.ai.agent.shouldReportEmptyGenerationStream
+import me.rerere.rikkahub.data.ai.agent.shouldRetryGenerationStreamFailure
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

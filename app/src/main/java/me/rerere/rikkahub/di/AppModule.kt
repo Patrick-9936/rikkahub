@@ -263,6 +263,8 @@ val appModule = module {
             providerManager = get(),
             chatToolFactory = get(),
             memoryRepository = get(),
+            conversationRepository = get(),
+            systemPromptBuilder = get(),
             templateTransformer = get(),
             workspaceRepository = get(),
         )

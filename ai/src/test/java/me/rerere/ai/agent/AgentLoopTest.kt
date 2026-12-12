@@ -24,6 +24,7 @@ import me.rerere.ai.ui.StreamChunk
 import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.ai.util.json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -384,6 +385,81 @@ class AgentLoopTest {
             .finished().message
 
         assertEquals(listOf("before!", "after!"), message.texts())
+    }
+
+    @Test
+    fun `shouldContinue false ends the run before the next step and before its tools`() = runTest {
+        val tools = listOf(tool("search"))
+        provider.stream { toolCall("call-1", "search"); finish() }
+        val stopHooks = object : AgentHooks by hooks {
+            override suspend fun shouldContinue(steps: Int) = steps < 1
+        }
+
+        val finished = runToEnd(request(tools = tools), stopHooks).finished()
+
+        assertEquals(AgentFinishReason.StepLimitReached, finished.reason)
+        assertEquals(1, provider.requests.size)
+        // Ход закончился лимитом до исполнения: вызов остаётся неисполненным, как и при выходе
+        // из форкового цикла по wall-clock.
+        assertFalse(finished.message.tool("call-1").isExecuted)
+    }
+
+    @Test
+    fun `beforeToolExecute updates the message before the tool runs`() = runTest {
+        val events = mutableListOf<AgentEvent>()
+        val tools = listOf(tool("search"))
+        val markingHooks = object : AgentHooks by hooks {
+            override suspend fun beforeToolExecute(tool: UIMessagePart.Tool) =
+                tool.copy(executionStartedAt = 123L)
+        }
+        provider.stream { toolCall("call-1", "search"); finish() }
+        provider.stream { text("done"); finish() }
+
+        val finished = runAgent(request(tools = tools), markingHooks).toList(events).finished()
+
+        // Отметка о начале исполнения уходит отдельным MessageUpdated до результата тула —
+        // именно её вызывает на диск по needsImmediatePersist.
+        assertTrue(
+            events.filterIsInstance<AgentEvent.MessageUpdated>().any { event ->
+                event.message.tool("call-1").executionStartedAt == 123L &&
+                    event.message.tool("call-1").output.isEmpty()
+            }
+        )
+        assertEquals(123L, finished.message.tool("call-1").executionStartedAt)
+        assertTrue(finished.message.tool("call-1").isExecuted)
+    }
+
+    @Test
+    fun `a tool denied by the hook is never executed`() = runTest {
+        var executed = false
+        val tools = listOf(tool("search") { executed = true; ok() })
+        val denyingHooks = object : AgentHooks by hooks {
+            override suspend fun beforeToolExecute(tool: UIMessagePart.Tool) =
+                tool.copy(approvalState = ToolApprovalState.Denied("hook says no"))
+        }
+        provider.stream { toolCall("call-1", "search"); finish() }
+        provider.stream { text("done"); finish() }
+
+        val message = runToEnd(request(tools = tools), denyingHooks).finished().message
+
+        assertFalse(executed)
+        assertTrue(message.tool("call-1").outputText().contains("hook says no"))
+    }
+
+    @Test
+    fun `a tool failure envelope carries a capped detail and no stack trace`() = runTest {
+        val giant = "x".repeat(9_000)
+        val tools = listOf(tool("broken") { throw IllegalStateException(giant) })
+        provider.stream { toolCall("call-1", "broken"); finish() }
+        provider.stream { text("sorry"); finish() }
+
+        val output = runToEnd(request(tools = tools)).finished().message.tool("call-1").outputText()
+        val envelope = json.parseToJsonElement(output).jsonObject
+
+        assertEquals("tool_failed", envelope["error"]?.jsonPrimitive?.content)
+        assertEquals(500, envelope["detail"]!!.jsonPrimitive.content.length)
+        assertEquals("IllegalStateException", envelope["exception"]?.jsonPrimitive?.content)
+        assertFalse("стектрейс остаётся в logcat, а не в контексте", output.contains("at me.rerere"))
     }
 }
 
