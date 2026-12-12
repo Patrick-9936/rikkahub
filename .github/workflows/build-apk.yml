@@ -110,3 +110,12 @@ jobs:
           name: rikkahub-agent-apk-${{ github.sha }}
           path: dist/*.apk
           if-no-files-found: error
+
+      # Тег вида agent-v3.3.4 — публикуем установочный APK в GitHub Releases.
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/agent-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          generate_release_notes: true
+          name: RikkaHub Agent ${{ github.ref_name }}
