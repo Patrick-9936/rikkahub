@@ -130,6 +130,12 @@ class WorkspaceManager(
      * 可以直接用文件 IO 访问, 无需经过 PRoot; 只是 Rootfs 目录里对应位置是个空挂载点,
      * 按 [WorkspaceStorageArea.LINUX] 解析必然落空。
      */
+    /** Рекурсивно обойти каталог внутри Rootfs (учитывая bind-mount'ы). */
+    fun rootfsTree(root: String, path: String, maxDepth: Int = 10): WorkspaceTreeResult {
+        val location = resolveRootfsPath(root, path)
+        return fileSystem.tree(location.rootDir, location.relativePath, maxDepth)
+    }
+
     fun resolveRootfsPath(root: String, path: String): RootfsLocation {
         val trimmed = path.trim().trimEnd('/').ifBlank { "/" }
         require(trimmed.startsWith("/")) { "Rootfs path must be absolute: $path" }

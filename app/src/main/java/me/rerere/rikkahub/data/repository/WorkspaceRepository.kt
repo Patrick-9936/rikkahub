@@ -35,6 +35,14 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import kotlin.uuid.Uuid
+import me.rerere.workspace.ssh.SshConnectionPool
+import me.rerere.workspace.ssh.SshProbeResult
+import me.rerere.workspace.ssh.SshShell
+import me.rerere.workspace.ssh.SshWorkspaceBackend
+import me.rerere.workspace.ssh.SshConnectionConfig
+import me.rerere.workspace.ssh.SshJumpHostConfig
+import me.rerere.workspace.ssh.SshAuthType
+import me.rerere.workspace.WorkspaceType
 
 class WorkspaceRepository(
     private val dao: WorkspaceDAO,

@@ -522,6 +522,35 @@ private fun createBackgroundStatusTool(
     },
 )
 
+/**
+ * Апстримное имя того же действия, что и [createBackgroundKillTool]:
+ * `workspace_shell` запускает команду с `run_in_background`, а гасит её `workspace_shell_kill`.
+ * Оставляем оба имени, чтобы старые сессии и промпты не ломались.
+ */
+private fun createShellKillTool(background: BackgroundShell) = Tool(
+    name = "workspace_shell_kill",
+    description = "Stop a background command started by workspace_shell with run_in_background, together with every process it started.",
+    parameters = {
+        InputSchema.Obj(
+            properties = buildJsonObject {
+                put("task_id", buildJsonObject {
+                    put("type", "string")
+                    put("description", "Task id returned by workspace_shell")
+                })
+            },
+            required = listOf("task_id"),
+        )
+    },
+    execute = {
+        val taskId = it.jsonObject.string("task_id") ?: error("task_id is required")
+        background.manager.kill(background.conversationId, taskId)
+        listOf(UIMessagePart.Text(buildJsonObject {
+            put("taskId", taskId)
+            put("killed", true)
+        }.toString()))
+    },
+)
+
 private fun createBackgroundKillTool(
     background: BackgroundShell,
     needsApproval: (String) -> Boolean,
@@ -794,6 +823,15 @@ internal fun formatWorkspaceTree(rootPath: String, result: WorkspaceTreeResult):
         append('\n')
         append("... (truncated: showing ${result.entries.size} entries; narrow the path for a complete listing)")
     }
+}
+
+/** Форма задачи фонового шелла в ответе тула `workspace_shell`. */
+private fun BackgroundShellTask.toJson(extra: JsonObjectBuilder.() -> Unit = {}) = buildJsonObject {
+    put("taskId", id)
+    put("status", status.name.lowercase())
+    exitCode?.let { put("exitCode", it) }
+    put("logPath", logPath)
+    extra()
 }
 
 private fun WorkspaceFileEntry.toJson() = buildJsonObject {
