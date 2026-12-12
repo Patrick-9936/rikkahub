@@ -13,6 +13,10 @@ data class TokenUsage(
     val cost: Double? = null,
 )
 
+/**
+ * 合并同一次请求内的 usage 快照：各字段取最新的非零值。
+ * 跨请求（如多轮工具调用的各个步骤）累计请用 [sum]。
+ */
 fun TokenUsage?.merge(other: TokenUsage): TokenUsage {
     val promptTokens = if (other.promptTokens > 0) {
         other.promptTokens
@@ -37,5 +41,19 @@ fun TokenUsage?.merge(other: TokenUsage): TokenUsage {
         totalTokens = totalTokens,
         cachedTokens = cachedTokens,
         cost = cost,
+    )
+}
+
+/**
+ * 累加多次请求的 usage，每次请求都会按完整上下文计费，因此 prompt 也直接相加。
+ */
+fun TokenUsage?.sum(other: TokenUsage?): TokenUsage? {
+    if (this == null) return other
+    if (other == null) return this
+    return TokenUsage(
+        promptTokens = promptTokens + other.promptTokens,
+        completionTokens = completionTokens + other.completionTokens,
+        cachedTokens = cachedTokens + other.cachedTokens,
+        totalTokens = totalTokens + other.totalTokens,
     )
 }

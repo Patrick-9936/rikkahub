@@ -54,6 +54,20 @@ class ChatGenerationForegroundService : Service() {
         return START_STICKY
     }
 
+    /**
+     * Android 14+ raises this when a dataSync foreground service overruns its budget.
+     * Tear everything down at once: the platform only allows a few seconds before it
+     * throws RemoteServiceException.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.e(TAG, "Foreground service timed out (type=$fgsType)")
+        shouldRun.set(false)
+        readiness.markUnavailable()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        releaseWakeLock()
+        stopSelf()
+    }
+
     override fun onDestroy() {
         if (shouldRun.get()) readiness.markUnavailable()
         releaseWakeLock()

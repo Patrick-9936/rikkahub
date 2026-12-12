@@ -62,7 +62,13 @@ object SettingsJsonMigrator {
                 }
             }
 
-            // V4/V5: the previous migration encoded the old model-dependent default as 2k.
+            // V4: 移除 assistants 的 allowConversationPromptInjection 开关
+            root["assistants"]?.let { element ->
+                val migrated = migrateAssistantsConversationInjections(JsonInstant.encodeToString(element))
+                root["assistants"] = JsonInstant.parseToJsonElement(migrated)
+            }
+
+            // V5: the previous migration encoded the old model-dependent default as 2k.
             // Remove only that legacy value. A missing/null field means the new 1%-of-context
             // default and must remain unset so it can adapt to the active model.
             if (root["contextCompactionTargetTokensK"]?.toString() == "2") {

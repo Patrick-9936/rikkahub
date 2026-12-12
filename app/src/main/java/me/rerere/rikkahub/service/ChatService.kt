@@ -86,7 +86,7 @@ import me.rerere.rikkahub.data.ai.tools.createSkillTools
 import me.rerere.rikkahub.data.ai.tools.createWorkspaceTools
 import me.rerere.rikkahub.data.ai.tools.shouldUseExternalWebSearch
 import me.rerere.rikkahub.data.preferences.isWorkspaceToolName
-import me.rerere.rikkahub.data.files.SkillManager
+import me.rerere.rikkahub.data.skills.SkillManager
 import me.rerere.rikkahub.data.ai.transformers.Base64ImageToLocalFileTransformer
 import me.rerere.rikkahub.data.ai.transformers.DocumentAsPromptTransformer
 import me.rerere.rikkahub.data.ai.transformers.OcrTransformer
@@ -133,6 +133,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.uuid.Uuid
+import me.rerere.rikkahub.data.model.getAssistantOf
+import me.rerere.rikkahub.data.model.withAssistantUpdate
 
 private const val TAG = "ChatService"
 private const val COMPACTION_REQUEST_TIMEOUT_MS = 3 * 60_000L
@@ -749,7 +751,7 @@ class ChatService(
             // assistant preset that was computed from the stale empty snapshot.
             if (getConversationFlow(conversationId).value.messageNodes.isNotEmpty()) return
             // 新建对话, 并添加预设消息
-            val currentSettings = settingsStore.settingsFlowRaw.first()
+            val currentSettings = settingsStore.awaitLoaded()
             val assistant = currentSettings.getCurrentAssistant()
             val newConversation = Conversation.ofId(
                 id = conversationId,
@@ -1066,6 +1068,13 @@ class ChatService(
     }
 
     // ---- 重新生成消息 ----
+
+    /** Перегенерация по id сообщения — точка входа для web-API. */
+    suspend fun regenerateAtMessage(conversationId: Uuid, messageId: Uuid) {
+        val conversation = getConversation(conversationId) ?: return
+        val node = conversation.getMessageNodeByMessageId(messageId) ?: return
+        regenerateAtMessage(conversationId, node.currentMessage)
+    }
 
     fun regenerateAtMessage(
         conversationId: Uuid,
@@ -1469,7 +1478,7 @@ class ChatService(
                 )
             )
         }
-        mcpManager.getAllAvailableTools().forEach { (serverId, serverName, mcpTool) ->
+        mcpManager.getAllAvailableTools(assistant).forEach { (serverId, serverName, mcpTool) ->
             val mcpToolName = me.rerere.rikkahub.data.ai.mcp.buildMcpToolName(serverId, serverName, mcpTool.name)
             add(
                 Tool(
@@ -1539,7 +1548,7 @@ class ChatService(
 
             // memory tool
             if (!model.abilities.contains(ModelAbility.TOOL)) {
-                if (useExternalWebSearch || mcpManager.getAllAvailableTools().isNotEmpty()) {
+                if (useExternalWebSearch || mcpManager.getAllAvailableTools(assistant).isNotEmpty()) {
                     addError(
                         IllegalStateException(context.getString(R.string.tools_warning)),
                         conversationId,
@@ -1553,7 +1562,7 @@ class ChatService(
             val conversation = getConversationFlow(conversationId).value
 
             try {
-                chatToolFactory.validateMcpServerNames()
+                chatToolFactory.validateMcpServerNames(assistant)
             } catch (error: InvalidMcpServerNamesException) {
                 sessions[conversationId]?.messageQueue?.pause()
                 addError(
@@ -1710,9 +1719,9 @@ class ChatService(
                 conversationLorebookIds = conversation.lorebookIds,
                 workspaceCwd = conversation.workspaceCwd,
                 memories = if (assistant.useGlobalMemory) {
-                    memoryRepository.getGlobalMemories()
+                    memoryRepository.getFiles(MemoryRepository.GLOBAL_MEMORY_ID)
                 } else {
-                    memoryRepository.getMemoriesOfAssistant(assistant.id.toString())
+                    memoryRepository.getFiles(assistant.id.toString())
                 },
                 inputTransformers = buildList {
                     addAll(inputTransformers)
@@ -1749,7 +1758,7 @@ class ChatService(
                             )
                         )
                     }
-                    mcpManager.getAllAvailableTools().also { allTools ->
+                    mcpManager.getAllAvailableTools(assistant).also { allTools ->
                         // Upstream name validation: a server name that isn't pure
                         // English+digits would produce an invalid `mcp__<name>__tool`
                         // surface, so surface it as an error rather than emit a tool the
@@ -3144,6 +3153,69 @@ class ChatService(
             conversationId,
             conversation.copy(assistantId = assistantId, folderId = null),
         )
+    }
+
+    // ---- конфигурация, привязанная к беседе (модель 3.0.0) ----
+
+    /** Состояние беседы: из памяти сессии, если она уже загружена, иначе из базы. */
+    suspend fun getConversation(conversationId: Uuid): Conversation? =
+        sessions[conversationId]?.state?.value?.takeIf { it.id == conversationId }
+            ?: conversationRepo.getConversationById(conversationId)
+
+    /**
+     * Правка «ассистента в рамках беседы»: после старта чата смена модели, поиска или
+     * набора инструментов фиксируется на самой беседе и не растекается по остальным.
+     */
+    suspend fun updateChatAssistant(conversationId: Uuid, update: (Assistant) -> Assistant) {
+        val conversation = getConversation(conversationId) ?: return
+        val settings = settingsStore.settingsFlow.first()
+        val updated = update(settings.getAssistantOf(conversation))
+        saveConversation(conversationId, conversation.withAssistantUpdate(updated, settings))
+    }
+
+    suspend fun updateChatSearch(
+        conversationId: Uuid,
+        enableWebSearch: Boolean? = null,
+        builtInSearch: Boolean? = null,
+    ) {
+        val conversation = getConversation(conversationId) ?: return
+        val config = conversation.config ?: return
+        saveConversation(
+            conversationId,
+            conversation.copy(
+                config = config.copy(
+                    enableWebSearch = enableWebSearch ?: config.enableWebSearch,
+                    builtInSearch = builtInSearch ?: config.builtInSearch,
+                )
+            ),
+        )
+    }
+
+    suspend fun updateWorkspaceCwd(conversationId: Uuid, workspaceCwd: String?) {
+        val conversation = getConversation(conversationId) ?: return
+        saveConversation(conversationId, conversation.copy(workspaceCwd = workspaceCwd))
+    }
+
+    suspend fun updateConversationSystemPrompt(conversationId: Uuid, systemPrompt: String?) {
+        val conversation = getConversation(conversationId) ?: return
+        saveConversation(conversationId, conversation.copy(customSystemPrompt = systemPrompt))
+    }
+
+    suspend fun updateTitle(conversationId: Uuid, title: String) {
+        val conversation = getConversation(conversationId) ?: return
+        saveConversation(conversationId, conversation.copy(title = title))
+    }
+
+    suspend fun updateDraftConversationFolder(conversationId: Uuid, folderId: Uuid?) {
+        val conversation = getConversation(conversationId) ?: return
+        saveConversation(conversationId, conversation.copy(folderId = folderId))
+    }
+
+    suspend fun deleteConversation(conversationId: Uuid) {
+        val conversation = conversationRepo.getConversationById(conversationId) ?: return
+        runCatching { stopGeneration(conversationId) }
+        conversationRepo.deleteConversation(conversation)
+        removeSession(conversationId)
     }
 
     /** Room write shared by explicit saves and stream snapshots. Caller holds the persistence mutex. */

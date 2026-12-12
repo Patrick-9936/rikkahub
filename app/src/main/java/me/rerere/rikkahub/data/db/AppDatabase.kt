@@ -8,36 +8,45 @@ import androidx.room.TypeConverters
 import me.rerere.ai.core.TokenUsage
 import me.rerere.rikkahub.data.agentrun.AgentRun
 import me.rerere.rikkahub.data.agentrun.AgentRunDao
-import me.rerere.rikkahub.data.db.dao.ConversationDAO
 import me.rerere.rikkahub.data.db.dao.ConversationCompactionDAO
+import me.rerere.rikkahub.data.db.dao.ConversationDAO
 import me.rerere.rikkahub.data.db.dao.FavoriteDAO
 import me.rerere.rikkahub.data.db.dao.FolderDAO
 import me.rerere.rikkahub.data.db.dao.GenMediaDAO
 import me.rerere.rikkahub.data.db.dao.ManagedFileDAO
+import me.rerere.rikkahub.data.db.dao.MediaCreationDAO
+import me.rerere.rikkahub.data.db.dao.MemoryConsolidationDAO
 import me.rerere.rikkahub.data.db.dao.MemoryDAO
 import me.rerere.rikkahub.data.db.dao.MessageNodeDAO
 import me.rerere.rikkahub.data.db.dao.ScheduledJobDao
 import me.rerere.rikkahub.data.db.dao.ScheduledJobRunDao
 import me.rerere.rikkahub.data.db.dao.SshHostDao
 import me.rerere.rikkahub.data.db.dao.TelegramChatDao
+import me.rerere.rikkahub.data.db.dao.TranslationHistoryDAO
 import me.rerere.rikkahub.data.db.dao.WorkspaceDAO
-import me.rerere.rikkahub.data.db.entity.ConversationEntity
 import me.rerere.rikkahub.data.db.entity.ConversationCompactionEntity
+import me.rerere.rikkahub.data.db.entity.ConversationEntity
 import me.rerere.rikkahub.data.db.entity.FavoriteEntity
 import me.rerere.rikkahub.data.db.entity.FolderEntity
 import me.rerere.rikkahub.data.db.entity.GenMediaEntity
 import me.rerere.rikkahub.data.db.entity.ManagedFileEntity
-import me.rerere.rikkahub.data.db.entity.MemoryEntity
+import me.rerere.rikkahub.data.db.entity.MediaCreationNodeEntity
+import me.rerere.rikkahub.data.db.entity.MediaCreationRecordEntity
+import me.rerere.rikkahub.data.db.entity.MediaCreationSessionEntity
+import me.rerere.rikkahub.data.db.entity.MemoryConsolidationEntity
+import me.rerere.rikkahub.data.db.entity.MemoryFileEntity
 import me.rerere.rikkahub.data.db.entity.MessageNodeEntity
 import me.rerere.rikkahub.data.db.entity.ScheduledJobEntity
 import me.rerere.rikkahub.data.db.entity.ScheduledJobRunEntity
 import me.rerere.rikkahub.data.db.entity.SshHostEntity
 import me.rerere.rikkahub.data.db.entity.TelegramChatEntity
+import me.rerere.rikkahub.data.db.entity.TranslationHistoryEntity
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import me.rerere.rikkahub.data.db.migrations.Migration_16_17
 import me.rerere.rikkahub.data.db.migrations.Migration_20_21
 import me.rerere.rikkahub.data.db.migrations.Migration_21_22
 import me.rerere.rikkahub.data.db.migrations.Migration_22_23
+import me.rerere.rikkahub.data.db.migrations.Migration_28_29
 import me.rerere.rikkahub.data.db.migrations.Migration_8_9
 import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.rikkahub.workflow.db.WorkflowDao
@@ -49,11 +58,16 @@ import me.rerere.rikkahub.workflow.db.WorkflowRunEntity
     entities = [
         ConversationEntity::class,
         ConversationCompactionEntity::class,
-        MemoryEntity::class,
+        MemoryFileEntity::class,
+        MemoryConsolidationEntity::class,
         GenMediaEntity::class,
         MessageNodeEntity::class,
         ManagedFileEntity::class,
         FavoriteEntity::class,
+        MediaCreationSessionEntity::class,
+        MediaCreationNodeEntity::class,
+        MediaCreationRecordEntity::class,
+        TranslationHistoryEntity::class,
         ScheduledJobEntity::class,
         ScheduledJobRunEntity::class,
         SshHostEntity::class,
@@ -83,6 +97,10 @@ import me.rerere.rikkahub.workflow.db.WorkflowRunEntity
         AutoMigration(from = 20, to = 21, spec = Migration_20_21::class),
         AutoMigration(from = 21, to = 22, spec = Migration_21_22::class),
         AutoMigration(from = 22, to = 23, spec = Migration_22_23::class),
+        // 23 -> 24 is the fork's hand-written Migration_23_24 (agent_runs ledger), registered in
+        // AppDatabaseFactory. It intentionally replaces upstream's plain auto-migration for the
+        // same pair: the fork's 24.json also carries agent_runs, and the explicit migration keeps
+        // the table shape pinned in source for Migration_23_24_Test.
         // v25: upstream 2.2.6 added conversation-level custom_system_prompt / mode_injection_ids
         // / lorebook_ids columns (all carry defaultValue, so a plain auto-migration suffices).
         AutoMigration(from = 24, to = 25),
@@ -93,26 +111,19 @@ import me.rerere.rikkahub.workflow.db.WorkflowRunEntity
         // table) plus a folder_id column on ConversationEntity (defaultValue ""). Both are pure
         // additions; upstream numbered it as their v24, folded into the fork's version space here.
         AutoMigration(from = 26, to = 27),
-        // v28: indices only. Conversation listing, assistant memory lookup, the enabled-job
-        // scan and per-job run history were all full table scans; see each entity for which
-        // query shape its index covers. Pure additions, so Room generates the CREATE INDEX
-        // statements itself.
-        AutoMigration(from = 27, to = 28),
-        // v29: the conversation_compaction table backing automatic context compaction. The
-        // table is a pure addition and the original message nodes are left untouched, so Room
-        // creates it outright. Numbered 29 rather than 28 because the fork's v28 was already
-        // taken by the index migration above.
-        AutoMigration(from = 28, to = 29),
-        // v30: a chat_model_id column on ConversationEntity so subagent_dispatch's model_id
-        // override (#28) survives ChatService.initializeConversation reloading the conversation
-        // from Room. Nullable-equivalent (empty string default, matching folder_id), so a plain
-        // auto-migration suffices.
+        // 27 -> 28 is upstream's hand-written Migration_27_28 (MemoryEntity -> memory_file),
+        // registered in AppDatabaseFactory. It replaces the fork's old index-only 27 -> 28: the
+        // fork's indices now land in the schema at 28 and are re-asserted by Migration_30_31.
+        // v29: upstream's 28 -> 29 adds the memory_consolidation table; the spec backfills it so
+        // the first consolidation pass doesn't hand the model the whole existing history.
+        AutoMigration(from = 28, to = 29, spec = Migration_28_29::class),
+        // v30: upstream's translation_history table (translation feature).
         AutoMigration(from = 29, to = 30),
-        // v31: the 2.5.1 merge brings upstream's workspace "Shell compatibility mode" flag,
-        // adding a column to WorkspaceEntity. Hand-written as Migration_30_31 (registered in
-        // AppDatabaseFactory) instead of a plain auto-migration: a database restored from an
-        // upstream 2.5.x backup can already carry this column, and an unconditional ADD COLUMN
-        // crash-loops the app on every launch (issue #105).
+        // v31: the merge consolidation step. Everything the two branches added to the same
+        // numeric range is reconciled here by Migration_30_31 (registered in AppDatabaseFactory),
+        // hand-written because it has to be idempotent: restored upstream backups arrive already
+        // carrying the upstream half of the schema, and fork databases may have skipped steps
+        // during the 26…30 overlap (see the migration's own doc comment).
     ]
 )
 @TypeConverters(TokenUsageConverter::class)
@@ -123,6 +134,8 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun memoryDao(): MemoryDAO
 
+    abstract fun memoryConsolidationDao(): MemoryConsolidationDAO
+
     abstract fun genMediaDao(): GenMediaDAO
 
     abstract fun messageNodeDao(): MessageNodeDAO
@@ -130,6 +143,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun managedFileDao(): ManagedFileDAO
 
     abstract fun favoriteDao(): FavoriteDAO
+
+    abstract fun mediaCreationDao(): MediaCreationDAO
+
+    abstract fun translationHistoryDao(): TranslationHistoryDAO
 
     abstract fun scheduledJobDao(): ScheduledJobDao
 

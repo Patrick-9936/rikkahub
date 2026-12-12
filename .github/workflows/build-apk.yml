@@ -88,6 +88,13 @@ jobs:
       - name: Compile
         run: ./gradlew compileDebugKotlin --stacktrace
 
+      - name: Room identity hash
+        run: |
+          # Room пересчитывает identityHash при сборке; вписываем его в
+          # ImportedDatabaseReconciler.EXPECTED_IDENTITY_HASH.
+          grep -o '"identityHash": "[a-f0-9]*"' \
+            app/schemas/me.rerere.rikkahub.data.db.AppDatabase/31.json || true
+
       - name: Assemble
         run: ./gradlew assembleRelease --stacktrace
 

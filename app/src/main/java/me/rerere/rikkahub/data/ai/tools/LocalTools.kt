@@ -344,7 +344,7 @@ class LocalTools(
     private val workflowRepository: me.rerere.rikkahub.workflow.repository.WorkflowRepository,
     private val workflowEngine: me.rerere.rikkahub.workflow.execution.WorkflowEngine,
     private val skillUrlImporter: me.rerere.rikkahub.skills.SkillUrlImporter,
-    private val skillManager: me.rerere.rikkahub.data.files.SkillManager,
+    private val skillManager: me.rerere.rikkahub.data.skills.SkillManager,
     private val jsSkillRunner: me.rerere.rikkahub.skills.js.JsSkillRunner,
     private val skillSecretsStore: me.rerere.rikkahub.skills.js.SkillSecretsStore,
     // Browser per-tool toggle store. Pass 2 reads a [snapshotBlocking] of the map so each

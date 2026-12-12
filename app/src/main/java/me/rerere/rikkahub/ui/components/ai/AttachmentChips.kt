@@ -25,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,16 +40,19 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toFile
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
-import com.dokar.sonner.ToastType
+import me.rerere.ui.toast.ToastType
+import kotlinx.coroutines.launch
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
+import me.rerere.hugeicons.stroke.Edit03
 import me.rerere.hugeicons.stroke.Files02
 import me.rerere.hugeicons.stroke.MusicNote03
 import me.rerere.hugeicons.stroke.Video01
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
 import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.ui.sketch.SketchDialog
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import org.koin.compose.koinInject
 import androidx.compose.ui.res.stringResource
@@ -99,6 +103,33 @@ internal fun MediaFileInputRow(
         }
     }
 
+    // 正在哪张图片上画，非空时显示画板
+    val scope = rememberCoroutineScope()
+    var drawingOn by remember { mutableStateOf<UIMessagePart.Image?>(null) }
+    drawingOn?.let { part ->
+        SketchDialog(
+            image = part.url.toUri(),
+            onDismiss = { drawingOn = null },
+            onConfirm = { result ->
+                drawingOn = null
+                scope.launch {
+                    val uri = filesManager.createChatFileBySketch(result) ?: return@launch
+                    // 画好的图换掉原来那张，位置不变；等保存的这会儿原图已经被移走的话就不加了
+                    if (part !in state.messageContent) {
+                        filesManager.deleteChatFiles(listOf(uri))
+                        return@launch
+                    }
+                    state.messageContent = state.messageContent.map {
+                        if (it == part) UIMessagePart.Image(uri.toString()) else it
+                    }
+                    if (state.shouldDeleteFileOnRemove(part)) {
+                        filesManager.deleteChatFiles(listOf(part.url.toUri()))
+                    }
+                }
+            },
+        )
+    }
+
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
@@ -131,7 +162,8 @@ internal fun MediaFileInputRow(
                             }
                         },
                         onRemove = { removePart(part, part.url) },
-                        onClick = { previewImageIndex = imageUrls.indexOf(part.url).coerceAtLeast(0) }
+                        onClick = { previewImageIndex = imageUrls.indexOf(part.url).coerceAtLeast(0) },
+                        onEdit = { drawingOn = part },
                     )
                 }
 
@@ -197,6 +229,7 @@ private fun AttachmentChip(
     leading: @Composable () -> Unit,
     onRemove: () -> Unit,
     onClick: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
 ) {
     val content: @Composable () -> Unit = {
         Row(
@@ -214,6 +247,23 @@ private fun AttachmentChip(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.widthIn(min = 40.dp, max = 180.dp),
             )
+            if (onEdit != null) {
+                // 图片可以直接在画板上二次编辑，点击整个卡片是预览，编辑走这个图标
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .size(26.dp)
+                        .clickable(onClick = onEdit),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.Edit03,
+                        contentDescription = stringResource(R.string.sketch_draw_on_image),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .clip(CircleShape)

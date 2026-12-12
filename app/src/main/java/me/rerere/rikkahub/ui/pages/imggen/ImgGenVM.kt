@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -44,9 +43,23 @@ data class GeneratedImage(
     val model: String
 )
 
+/**
+ * 记录里的 path 只是最后一段文件名。旧版本把含 "/" 的模型名直接拼进文件名，图片实际落在
+ * 子目录里，所以要按 createAt + modelId 前缀再试一次。
+ */
+private fun GenMediaEntity.resolveMediaFile(imagesDir: File): File {
+    val name = path.removePrefix("images/")
+    val file = File(imagesDir, name)
+    return if (file.exists() || '/' !in modelId) {
+        file
+    } else {
+        File(imagesDir, "${createAt}_${modelId.substringBeforeLast('/')}/$name")
+    }
+}
+
 private fun GenMediaEntity.toGeneratedImage(filesManager: FilesManager): GeneratedImage {
     val imagesDir = filesManager.getImagesDir()
-    val fullPath = File(imagesDir, this.path.removePrefix("images/")).absolutePath
+    val fullPath = resolveMediaFile(imagesDir).absolutePath
 
     return GeneratedImage(
         id = this.id,
@@ -67,7 +80,7 @@ internal fun selectOrphanedGenMedia(
     entities: List<GenMediaEntity>,
     imagesDir: File,
 ): List<GenMediaEntity> =
-    entities.filter { entity -> !File(imagesDir, entity.path.removePrefix("images/")).exists() }
+    entities.filter { entity -> !entity.resolveMediaFile(imagesDir).exists() }
 
 /**
  * Makes a model display name safe to use as a single filename component (#39). Model
@@ -189,7 +202,7 @@ class ImgGenVM(
                 _error.value = null
                 _currentGeneratedImages.value = emptyList()
 
-                val settings = settingsStore.settingsFlow.first()
+                val settings = settingsStore.awaitLoaded()
                 val model = settings.findModelById(settings.imageGenerationModelId)
                     ?: throw IllegalStateException("No model selected")
 
@@ -233,7 +246,7 @@ class ImgGenVM(
                 _error.value = null
                 _currentGeneratedImages.value = emptyList()
 
-                val settings = settingsStore.settingsFlow.first()
+                val settings = settingsStore.awaitLoaded()
                 val model = settings.findModelById(settings.imageGenerationModelId)
                     ?: throw IllegalStateException("No model selected")
 

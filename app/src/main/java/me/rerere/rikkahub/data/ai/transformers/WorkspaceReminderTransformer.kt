@@ -17,6 +17,7 @@ import java.nio.file.Paths
  * 根据 workspace 状态向系统提示注入不同内容, 让模型"认知"到 workspace 并能在需要时指导用户:
  * - 已绑定且 shell 就绪: 注入完整 <workspace> 引导 (workspace_* 工具可用), 并读取
  *   ~/.agents、/workspace 和会话当前目录中的 AGENTS.md 作为工作区指令。
+ *   提示中包含 Rootfs 实际使用的 shell 与发行版, 避免模型默认按 bash / apt 来写命令。
  * - 已绑定但 shell 未就绪: 注入 <workspace-setup>, 告知模型如何引导用户让 shell 就绪。
  * - 未绑定但存在至少一个 workspace: 注入 <workspace-setup>, 告知模型如何引导用户绑定。
  * - 完全没有 workspace: 不注入。
@@ -36,11 +37,21 @@ class WorkspaceReminderTransformer(
         // 仅在未解析到绑定的 workspace 时才需要查询是否存在其它 workspace (短路避免多余查询)
         val hasAnyWorkspace = workspace != null || workspaceRepository.getAll().isNotEmpty()
 
-        var prompt = buildWorkspaceReminder(workspace, hasAnyWorkspace, ctx.workspaceCwd)
-            ?: return messages
+        val shellReady = workspace != null && workspace.shellStatus == WorkspaceShellStatus.READY.name
+        // shell / 发行版信息只在就绪分支用得上, 未就绪时不查 rootfs
+        val shell = if (shellReady && workspaceId != null) workspaceRepository.rootfsShell(workspaceId) else null
+        val distro = if (shellReady && workspaceId != null) readDistroName(workspaceId) else null
+
+        var prompt = buildWorkspaceReminder(
+            workspace = workspace,
+            hasAnyWorkspace = hasAnyWorkspace,
+            cwd = ctx.workspaceCwd,
+            shell = shell,
+            distro = distro,
+        ) ?: return messages
 
         // 与 ChatToolFactory.createWorkspaceToolsIfReady 保持一致: 仅在 shell 就绪时才读取 AGENTS.md 作为工作区指令
-        if (workspace != null && workspace.shellStatus == WorkspaceShellStatus.READY.name) {
+        if (shellReady && workspace != null) {
             prompt += buildAgentsPrompt(workspace.id, ctx.workspaceCwd)
         }
 
@@ -68,20 +79,7 @@ class WorkspaceReminderTransformer(
             workingDirectory.resolve("AGENTS.md").toString(),
         )
         val instructions = paths.mapNotNull { path ->
-            try {
-                val size = workspaceRepository.rootfsFileSize(workspaceId, path)
-                require(size <= MAX_AGENTS_BYTES) { "AGENTS.md exceeds $MAX_AGENTS_BYTES bytes" }
-                val content = ByteArrayOutputStream().use { output ->
-                    workspaceRepository.exportRootfsFile(workspaceId, path, output)
-                    output.toString(Charsets.UTF_8.name())
-                }
-                content.takeIf { it.isNotBlank() }?.let { path to it }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.d("WorkspaceReminder", "Skipping workspace instructions: $path", e)
-                null
-            }
+            readRootfsText(workspaceId, path, MAX_AGENTS_BYTES)?.let { path to it }
         }
         if (instructions.isEmpty()) return ""
         return buildString {
@@ -98,8 +96,32 @@ class WorkspaceReminderTransformer(
         }
     }
 
+    private suspend fun readDistroName(workspaceId: String): String? =
+        OS_RELEASE_PATHS.firstNotNullOfOrNull { path ->
+            readRootfsText(workspaceId, path, MAX_OS_RELEASE_BYTES)?.let(::parseOsReleaseName)
+        }
+
+    // 文件不存在、过大或不可读时返回 null, 不影响提示词的其余部分
+    private suspend fun readRootfsText(workspaceId: String, path: String, maxBytes: Long): String? =
+        try {
+            val size = workspaceRepository.rootfsFileSize(workspaceId, path)
+            require(size <= maxBytes) { "$path exceeds $maxBytes bytes" }
+            val content = ByteArrayOutputStream().use { output ->
+                workspaceRepository.exportRootfsFile(workspaceId, path, output)
+                output.toString(Charsets.UTF_8.name())
+            }
+            content.takeIf { it.isNotBlank() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d("WorkspaceReminder", "Skipping workspace file: $path", e)
+            null
+        }
+
     private companion object {
         const val MAX_AGENTS_BYTES = 64L * 1024
+        const val MAX_OS_RELEASE_BYTES = 16L * 1024
+        val OS_RELEASE_PATHS = listOf("/etc/os-release", "/usr/lib/os-release")
     }
 }
 
@@ -116,9 +138,11 @@ internal fun buildWorkspaceReminder(
     workspace: WorkspaceEntity?,
     hasAnyWorkspace: Boolean,
     cwd: String? = null,
+    shell: String? = null,
+    distro: String? = null,
 ): String? = when {
     workspace != null && workspace.shellStatus == WorkspaceShellStatus.READY.name ->
-        buildWorkspacePrompt(workspace, cwd)
+        buildWorkspacePrompt(workspace, shell, distro, cwd)
 
     workspace != null -> buildWorkspaceNotReadyPrompt(workspace)
 
@@ -127,11 +151,40 @@ internal fun buildWorkspaceReminder(
     else -> null
 }
 
-private fun buildWorkspacePrompt(workspace: WorkspaceEntity, cwd: String? = null): String = buildString {
+private const val MAX_DISTRO_NAME_LENGTH = 80
+
+/** 从 os-release 内容中取发行版名称, 优先 PRETTY_NAME, 其次 NAME + VERSION_ID */
+internal fun parseOsReleaseName(content: String): String? {
+    val values = content.lineSequence()
+        .map { it.trim() }
+        .filter { !it.startsWith("#") && it.indexOf('=') > 0 }
+        .associate { line ->
+            line.substringBefore('=') to line.substringAfter('=').trim().removeSurrounding("\"").removeSurrounding("'")
+        }
+    val name = values["PRETTY_NAME"]?.takeIf { it.isNotBlank() }
+        ?: listOfNotNull(values["NAME"], values["VERSION_ID"]).joinToString(" ")
+    // 内容来自 Rootfs 内的文件, 拼进系统提示前去掉控制字符并限制长度
+    return name.filterNot { it.isISOControl() }.trim().take(MAX_DISTRO_NAME_LENGTH).ifBlank { null }
+}
+
+private fun buildWorkspacePrompt(
+    workspace: WorkspaceEntity,
+    shell: String?,
+    distro: String?,
+    cwd: String? = null,
+): String = buildString {
     appendLine("<workspace>")
     appendLine("You have access to a persistent Linux workspace named \"${workspace.name}\", running in a sandboxed proot rootfs environment.")
     appendLine("- The workspace files area is mounted at `/workspace`. Use it as your working directory; files written there persist across turns of this conversation.")
     appendLine("- All paths passed to workspace tools must be absolute and inside the Rootfs (for example `/workspace/notes.md`).")
+    if (distro != null) {
+        appendLine("- The Rootfs distribution is $distro. Use its native package manager when you need to install missing tools.")
+    }
+    if (shell == "/bin/bash") {
+        appendLine("- `workspace_shell` runs commands with `/bin/bash`.")
+    } else if (!shell.isNullOrBlank()) {
+        appendLine("- `workspace_shell` runs commands with `$shell`, a POSIX shell. Bash is not installed, so avoid bash-only syntax such as arrays, here-strings (`<<<`) and brace expansion.")
+    }
     appendLine("- Available tools:")
     appendLine("  - `workspace_read_file`: read file contents.")
     appendLine("  - `workspace_write_file` / `workspace_edit_file`: create files, or make precise edits to existing files.")

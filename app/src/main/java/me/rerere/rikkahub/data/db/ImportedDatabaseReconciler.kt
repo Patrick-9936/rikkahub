@@ -108,7 +108,7 @@ object ImportedDatabaseReconciler {
 
     /**
      * Indices the fork's 27->28 auto-migration adds on tables that already exist before that
-     * step (`ConversationEntity`, `MemoryEntity`) or that [FORK_ONLY_DDL] just created fresh
+     * step (`ConversationEntity`) or that [FORK_ONLY_DDL] just created fresh
      * (`scheduled_jobs`, `scheduled_job_runs`). That migration is a pure schema diff compiled
      * from app/schemas/.../27.json and 28.json, so it never runs on the "already current" path
      * below, which stamps the file straight to [EXPECTED_VERSION]: the indices would otherwise
@@ -119,7 +119,6 @@ object ImportedDatabaseReconciler {
     internal val BACKFILL_INDEX_DDL: List<String> = listOf(
         "CREATE INDEX IF NOT EXISTS `index_ConversationEntity_assistant_id_is_pinned_update_at` ON `ConversationEntity` (`assistant_id`, `is_pinned`, `update_at`)",
         "CREATE INDEX IF NOT EXISTS `index_ConversationEntity_is_pinned_update_at` ON `ConversationEntity` (`is_pinned`, `update_at`)",
-        "CREATE INDEX IF NOT EXISTS `index_MemoryEntity_assistant_id` ON `MemoryEntity` (`assistant_id`)",
         "CREATE INDEX IF NOT EXISTS `index_scheduled_jobs_enabled` ON `scheduled_jobs` (`enabled`)",
         "CREATE INDEX IF NOT EXISTS `index_scheduled_job_runs_jobId_startedAtMs` ON `scheduled_job_runs` (`jobId`, `startedAtMs`)",
         "CREATE INDEX IF NOT EXISTS `index_scheduled_job_runs_jobId_outcome` ON `scheduled_job_runs` (`jobId`, `outcome`)",

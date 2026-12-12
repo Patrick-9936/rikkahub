@@ -27,8 +27,8 @@ import me.rerere.locallm.litert.LiteRtModelMetadata
 import me.rerere.locallm.MemoryGuard
 import me.rerere.locallm.ModelInstall
 import me.rerere.rikkahub.R
-import me.rerere.rikkahub.data.api.HuggingFaceAPI
-import me.rerere.rikkahub.data.api.HuggingFaceModelSearch
+import me.rerere.rikkahub.data.remote.HuggingFaceAPI
+import me.rerere.rikkahub.data.remote.HuggingFaceModelSearch
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.HfModelSearchResult
 import okhttp3.OkHttpClient
