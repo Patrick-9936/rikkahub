@@ -691,8 +691,7 @@ private fun ModelSettingsForm(
                             )
 
                             ModelContextLengthSelector(
-                                // У форка contextLength nullable: «неизвестно» ≠ «миллион»
-                                contextLength = model.contextLength ?: DEFAULT_CONTEXT_LENGTH,
+                                contextLength = model.contextLength,
                                 onUpdateContextLength = {
                                     onModelChange(model.copy(contextLength = it))
                                 }
@@ -1189,12 +1188,13 @@ private val ContextLengthPresets = listOf(128_000, 200_000, 1_000_000)
 
 @Composable
 private fun ModelContextLengthSelector(
-    contextLength: Int,
+    // У форка contextLength nullable: null = «неизвестно» (у апстрима был бы 1_000_000)
+    contextLength: Int?,
     onUpdateContextLength: (Int) -> Unit
 ) {
-    var custom by remember { mutableStateOf(contextLength !in ContextLengthPresets) }
+    var custom by remember { mutableStateOf(contextLength == null || contextLength !in ContextLengthPresets) }
     // 输入过程中允许为空，只有合法的正整数才写回模型
-    var customText by remember { mutableStateOf(contextLength.toString()) }
+    var customText by remember { mutableStateOf(contextLength?.toString().orEmpty()) }
 
     Text(
         stringResource(R.string.setting_provider_page_context_length),
