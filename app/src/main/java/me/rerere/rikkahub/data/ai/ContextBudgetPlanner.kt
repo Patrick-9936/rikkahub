@@ -134,6 +134,9 @@ object ContextBudgetPlanner {
         is UIMessagePart.ToolResult -> estimateTextTokens(part.toolName) +
             estimateTextTokens(part.arguments.toString()) + estimateTextTokens(part.content.toString())
         is UIMessagePart.Document -> MEDIA_PART_TOKENS + estimateTextTokens(part.fileName)
+        // [UIMessagePart.Notice.text] уходит в запрос как отдельное user-сообщение
+        // (см. expandNotices), поэтому в бюджет идёт только он; title — только для интерфейса.
+        is UIMessagePart.Notice -> estimateTextTokens(part.text)
         is UIMessagePart.Image,
         is UIMessagePart.Video,
         is UIMessagePart.Audio,

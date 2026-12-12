@@ -3,10 +3,10 @@ package me.rerere.rikkahub.data.telegram
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import me.rerere.ui.markdown.MarkdownBlock
-import me.rerere.ui.markdown.MarkdownInline
-import me.rerere.ui.markdown.TableCell
-import me.rerere.ui.markdown.parseMarkdown
+import me.rerere.bettertext.markdown.MarkdownBlock
+import me.rerere.bettertext.markdown.MarkdownInline
+import me.rerere.bettertext.markdown.TableCell
+import me.rerere.bettertext.markdown.parseMarkdown
 
 /**
  * Конвертирует markdown, который выдаёт модель, в тот крошечный HTML, который понимает
@@ -19,8 +19,8 @@ import me.rerere.ui.markdown.parseMarkdown
  * Заголовки рендерятся жирным с переводом строки, списки — «- item» / «1. item»,
  * таблицы сплющиваются в строки «cell | cell», картинки — в «[image: alt]».
  *
- * Разбор идёт общим парсером приложения (:ui/markdown), поэтому HTML совпадает с тем,
- * что видно в чате, и не тянет вторую markdown-библиотеку.
+ * Разбор идёт общим парсером приложения (`me.rerere.bettertext.markdown`), поэтому HTML совпадает
+ * с тем, что видно в чате, и не тянет вторую markdown-библиотеку.
  */
 object TelegramHtmlRenderer {
 

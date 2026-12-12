@@ -484,6 +484,8 @@ internal object ContextCompactionPlanner {
                 appendLine("[End completed tool execution record]")
             }
             is UIMessagePart.Document -> appendLine("[Document: ${part.fileName}]")
+            // Notice уходит в запрос как user-сообщение с тем же text; title нужен только интерфейсу.
+            is UIMessagePart.Notice -> appendLine(part.text)
             is UIMessagePart.Image -> appendLine("[Image]")
             is UIMessagePart.Video -> appendLine("[Video]")
             is UIMessagePart.Audio -> appendLine("[Audio]")
@@ -535,6 +537,8 @@ internal object ContextCompactionPlanner {
                 appendLine("Arguments: ${part.arguments}")
             }
             is UIMessagePart.Document -> appendLine("[Document: ${part.fileName}]")
+            // Notice уходит в запрос как user-сообщение с тем же text; title нужен только интерфейсу.
+            is UIMessagePart.Notice -> appendLine(part.text)
             is UIMessagePart.Image -> appendLine("[Image]")
             is UIMessagePart.Video -> appendLine("[Video]")
             is UIMessagePart.Audio -> appendLine("[Audio]")
