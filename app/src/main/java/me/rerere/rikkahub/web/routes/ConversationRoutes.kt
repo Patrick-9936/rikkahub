@@ -172,9 +172,10 @@ fun Route.conversationRoutes(
         // POST /api/conversations/{id}/regenerate-title - Regenerate conversation title
         post("/{id}/regenerate-title") {
             val uuid = call.parameters["id"].toUuid("conversation id")
-            conversationRepo.requireConversation(uuid)
+            val conversation = conversationRepo.getConversationById(uuid)
+                ?: throw NotFoundException("Conversation not found")
 
-            chatService.generateTitle(uuid, force = true)
+            chatService.generateTitle(uuid, conversation, force = true)
             call.respond(HttpStatusCode.Accepted, mapOf("status" to "accepted"))
         }
 
