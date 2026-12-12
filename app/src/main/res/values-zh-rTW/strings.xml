@@ -2456,7 +2456,6 @@
   <string name="stats_page_range_30d">30 天</string>
   <string name="stats_page_range_90d">90 天</string>
   <string name="stats_page_range_all">全部</string>
-  <string name="stats_page_cache_hit_rate">快取命中率</string>
   <string name="stats_page_usage_daily">每日使用量</string>
   <string name="stats_page_usage_monthly">每月使用量</string>
   <string name="stats_page_usage_period_total">本期總計</string>
@@ -2475,8 +2474,6 @@
   <string name="assistant_page_memory_empty">尚無記憶</string>
   <string name="assistant_page_memory_empty_hint">助理會在聊天時記住你告訴它的內容。你也可以輕觸 + 新增一則記憶</string>
   <string name="assistant_page_memory_empty_disabled_hint">此助理的記憶功能已關閉。開啟後，它就能記住你告訴它的內容</string>
-  <string name="image_preview_saving">儲存中…</string>
-  <string name="image_preview_saved">圖片已儲存</string>
   <string name="setting_provider_page_account">帳戶</string>
   <string name="setting_provider_page_signed_in">已登入</string>
   <string name="setting_provider_page_sign_out">登出</string>
