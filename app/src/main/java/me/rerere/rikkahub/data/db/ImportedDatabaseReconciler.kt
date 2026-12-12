@@ -62,7 +62,7 @@ object ImportedDatabaseReconciler {
      * matching. `internal` so a JVM test can assert these stay in sync with the schema export.
      */
     internal const val EXPECTED_VERSION = 34
-    internal const val EXPECTED_IDENTITY_HASH = "61a9c9769b0c9f68743007339a58e420"
+    internal const val EXPECTED_IDENTITY_HASH = "8b42233d3ccc02f716cd8d6b3e5ec9c1"
 
     /**
      * Columns that a restored file must already have for its shared schema to be considered
