@@ -318,7 +318,7 @@ private fun ChatListNormal(
             .fillMaxSize(),
     ) {
         // 自动滚动到底部：停在底部时跟随输出；有置顶的用户消息时回复在它下面展开，不跟随
-        if (settings.displaySetting.enableAutoScroll) {
+        run {
             LaunchedEffect(state) {
                 snapshotFlow { state.layoutInfo.visibleItemsInfo }.collect { visibleItemsInfo ->
                     if (!state.isScrollInProgress && loadingState && scrollAnchor.nodeId == null) {
