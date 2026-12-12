@@ -9,6 +9,7 @@ import me.rerere.rikkahub.data.model.PromptInjection
 import me.rerere.rikkahub.data.model.Lorebook
 import me.rerere.rikkahub.data.model.extractContextForMatching
 import me.rerere.rikkahub.data.model.isTriggered
+import kotlin.uuid.Uuid
 
 /**
  * 提示词注入转换器
@@ -44,6 +45,8 @@ internal fun transformMessages(
         assistant = assistant,
         modeInjections = modeInjections,
         lorebooks = lorebooks,
+        conversationModeInjectionIds = ctx.conversationModeInjectionIds,
+        conversationLorebookIds = ctx.conversationLorebookIds,
     )
 
     if (injections.isEmpty()) {
@@ -67,17 +70,19 @@ internal fun collectInjections(
     assistant: Assistant,
     modeInjections: List<PromptInjection.ModeInjection>,
     lorebooks: List<Lorebook>,
+    conversationModeInjectionIds: Set<Uuid>? = null,
+    conversationLorebookIds: Set<Uuid>? = null,
 ): List<PromptInjection> {
     val injections = mutableListOf<PromptInjection>()
 
     // 1. 获取关联的 ModeInjection
     modeInjections
-        .filter { it.enabled && (context.conversationModeInjectionIds ?: assistant.modeInjectionIds).contains(it.id) }
+        .filter { it.enabled && (conversationModeInjectionIds ?: assistant.modeInjectionIds).contains(it.id) }
         .forEach { injections.add(it) }
 
     // 2. 获取关联的 Lorebook 中被触发的 RegexInjection
     val enabledLorebooks = lorebooks.filter {
-        it.enabled && (context.conversationLorebookIds ?: assistant.lorebookIds).contains(it.id)
+        it.enabled && (conversationLorebookIds ?: assistant.lorebookIds).contains(it.id)
     }
     if (enabledLorebooks.isNotEmpty()) {
         // 提取上下文用于匹配（只取非 SYSTEM 消息）

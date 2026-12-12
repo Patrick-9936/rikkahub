@@ -77,7 +77,7 @@ object TelegramHtmlRenderer {
             is MarkdownBlock.ListBlock -> {
                 block.items.forEachIndexed { index, item ->
                     out.append(if (block.ordered) "${block.start + index}. " else "- ")
-                    if (item.checked != null) out.append(if (item.checked) "☑ " else "☐ ")
+                    if (item.checked != null) out.append(if (item.checked == true) "☑ " else "☐ ")
                     val inner = StringBuilder()
                     renderBlocks(item.children, inner)
                     out.append(inner.toString().trim())
@@ -160,8 +160,14 @@ object TelegramHtmlRenderer {
         }
     }
 
+    /** Убирает HTML-теги, оставляя текст. Используется для превью и служебных сообщений. */
+    fun stripHtml(html: String): String {
+        if (html.isBlank()) return html
+        return runCatching { org.jsoup.Jsoup.parse(html).text() }.getOrElse { html }
+    }
+
     /** Экранирование под HTML Telegram: служебные символы и кавычки. */
-    private fun escape(text: String): String = buildString(text.length) {
+    fun escape(text: String): String = buildString(text.length) {
         for (c in text) {
             when (c) {
                 '&' -> append("&amp;")
