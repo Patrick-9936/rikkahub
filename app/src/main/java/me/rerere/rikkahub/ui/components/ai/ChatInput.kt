@@ -806,9 +806,9 @@ private fun QuickMessageButton(
 private fun FullScreenEditor(
     textState: TextFieldState,
     placeholder: String,
-    onDone: () -> Unit,
     // 主输入框的全屏编辑也要能触发粘贴成长文本/图片
     contentReceiver: ReceiveContentListener? = null,
+    onDone: () -> Unit,
 ) {
     BasicAlertDialog(
         onDismissRequest = {

@@ -34,7 +34,7 @@ import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.Package01
 import me.rerere.rikkahub.R
-import me.rerere.ui.markdown.MarkdownBlock
+import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 
 /**
  * 压缩检查点：分隔线上方的消息仍可查看，但不再发送给模型，由这里的摘要代替。

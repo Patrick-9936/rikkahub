@@ -72,12 +72,12 @@ internal fun collectInjections(
 
     // 1. 获取关联的 ModeInjection
     modeInjections
-        .filter { it.enabled && assistant.modeInjectionIds.contains(it.id) }
+        .filter { it.enabled && (context.conversationModeInjectionIds ?: assistant.modeInjectionIds).contains(it.id) }
         .forEach { injections.add(it) }
 
     // 2. 获取关联的 Lorebook 中被触发的 RegexInjection
     val enabledLorebooks = lorebooks.filter {
-        it.enabled && assistant.lorebookIds.contains(it.id)
+        it.enabled && (context.conversationLorebookIds ?: assistant.lorebookIds).contains(it.id)
     }
     if (enabledLorebooks.isNotEmpty()) {
         // 提取上下文用于匹配（只取非 SYSTEM 消息）

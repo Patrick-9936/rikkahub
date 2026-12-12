@@ -52,7 +52,7 @@ import me.rerere.hugeicons.stroke.LanguageCircle
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ai.TranslationLanguages
 import me.rerere.rikkahub.ui.components.ai.translationLanguageName
-import me.rerere.ui.markdown.MarkdownBlock
+import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import java.util.Locale
 
 @Composable

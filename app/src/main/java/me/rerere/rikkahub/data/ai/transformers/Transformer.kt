@@ -6,6 +6,7 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.ui.UIMessage
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.model.Assistant
+import kotlin.uuid.Uuid
 
 class TransformerContext(
     val context: Context,
@@ -14,6 +15,10 @@ class TransformerContext(
     val settings: Settings,
     val processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
     val workspaceCwd: String? = null,
+    // Наборы, привязанные к беседе (режимы и лорбуки): после старта чата они фиксируются
+    // на самой беседе и перекрывают значения ассистента.
+    val conversationModeInjectionIds: Set<Uuid>? = null,
+    val conversationLorebookIds: Set<Uuid>? = null,
 )
 
 interface MessageTransformer {
@@ -64,6 +69,8 @@ suspend fun List<UIMessage>.transforms(
     model: Model,
     assistant: Assistant,
     settings: Settings,
+    conversationModeInjectionIds: Set<Uuid>? = null,
+    conversationLorebookIds: Set<Uuid>? = null,
     processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
     workspaceCwd: String? = null,
 ): List<UIMessage> {
@@ -74,6 +81,8 @@ suspend fun List<UIMessage>.transforms(
         settings = settings,
         processingStatus = processingStatus,
         workspaceCwd = workspaceCwd,
+        conversationModeInjectionIds = conversationModeInjectionIds,
+        conversationLorebookIds = conversationLorebookIds,
     )
     return transformers.fold(this) { acc, transformer ->
         transformer.transform(ctx, acc)
