@@ -24,7 +24,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "rikkahub"
 include(":app")
-include(":highlight")
 include(":ai")
 include(":local-llm")
 include(":llama-cpp")
@@ -36,5 +35,6 @@ include(":web")
 include(":material3")
 include(":ui")
 include(":workspace")
+include(":terminal")
 include(":mediagen")
 include(":oauth")

@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,9 +31,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
@@ -48,15 +51,15 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Edit03
 import me.rerere.hugeicons.stroke.Files02
 import me.rerere.hugeicons.stroke.MusicNote03
+import me.rerere.hugeicons.stroke.PaintBoard
 import me.rerere.hugeicons.stroke.Video01
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.ui.sketch.SketchDialog
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import org.koin.compose.koinInject
-import androidx.compose.ui.res.stringResource
-import me.rerere.rikkahub.R
 
 @Composable
 internal fun MediaFileInputRow(
@@ -130,8 +133,7 @@ internal fun MediaFileInputRow(
         )
     }
 
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Row(        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 6.dp)
@@ -218,7 +220,24 @@ internal fun MediaFileInputRow(
         ImagePreviewDialog(
             images = imageUrls,
             initialPage = index,
-            onDismissRequest = { previewImageIndex = null }
+            onDismissRequest = { previewImageIndex = null },
+            // 预览里直接切到画板，在当前这张图上继续画
+            actions = { page ->
+                IconButton(
+                    onClick = {
+                        previewImageIndex = null
+                        drawingOn = state.messageContent
+                            .filterIsInstance<UIMessagePart.Image>()
+                            .getOrNull(page)
+                    }
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.PaintBoard,
+                        contentDescription = stringResource(R.string.sketch_draw_on_image),
+                        tint = Color.White,
+                    )
+                }
+            },
         )
     }
 }

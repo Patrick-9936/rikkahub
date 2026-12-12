@@ -7,6 +7,7 @@ import me.rerere.ai.agent.AgentHooks
 import me.rerere.ai.agent.AgentRequest
 import me.rerere.ai.agent.RetryPolicy
 import me.rerere.ai.agent.StepRequest
+import me.rerere.ai.agent.expandNotices
 import me.rerere.ai.agent.withRetry
 import me.rerere.ai.core.MessageRole
 import me.rerere.ai.core.ReasoningLevel
@@ -83,6 +84,7 @@ class ChatTurnContext(
 class ChatRequestFactory(
     private val context: Context,
     private val providerManager: ProviderManager,
+    private val usageRecorder: UsageRecorder,
     private val chatToolFactory: ChatToolFactory,
     private val memoryRepository: MemoryRepository,
     private val conversationRepository: ConversationRepository,
@@ -126,6 +128,7 @@ class ChatRequestFactory(
                 settings = settings,
                 assistant = assistant,
                 model = model,
+                conversationId = conversation.id,
                 workspaceCwd = conversation.workspaceCwd,
             ),
         )
@@ -133,16 +136,23 @@ class ChatRequestFactory(
 
     /**
      * 本轮交给 runAgent 的请求和钩子。[messages] 的最后一条是助手消息时从它继续，否则新建一条助手消息。
-     * [processingStatus] 用来显示 OCR 这类输入转换的进度。
+     * [processingStatus] 用来显示 OCR 这类输入转换的进度；[takePendingParts] 取出要在请求模型前写进助手消息的通知。
      */
     fun createAgent(
         turn: ChatTurnContext,
         messages: List<UIMessage>,
         processingStatus: MutableStateFlow<String?>,
         systemAddendum: String? = null,
+        takePendingParts: suspend () -> List<UIMessagePart> = { emptyList() },
     ): Pair<AgentRequest, AgentHooks> {
         val request = AgentRequest(
-            provider = RetryingProvider(providerManager.getProviderByType(turn.providerSetting)),
+            // 记账在外面、重试在里面：一次运行里的每次重试都记一次 usage
+            provider = RetryingProvider(
+                usageRecorder.wrap(
+                    providerManager.getProviderByType(turn.providerSetting),
+                    UsageTag(UsageSource.CHAT, turn.assistant.id, turn.conversationId),
+                )
+            ),
             providerSetting = turn.providerSetting,
             messages = messages,
             tools = turn.tools,
@@ -166,6 +176,8 @@ class ChatRequestFactory(
                         .visualTransforms(outputTransformers, context, turn.model, turn.assistant, turn.settings)
                         .onGenerationFinish(outputTransformers, context, turn.model, turn.assistant, turn.settings)
                 }
+
+            override suspend fun pendingParts() = takePendingParts()
         }
         return request to hooks
     }
@@ -188,7 +200,10 @@ class ChatRequestFactory(
             policy = turn.settings.retryPolicy(),
             onRetry = { Log.w(TAG, "Compression request failed, retrying in ${it.delay}", it.cause) },
         ) {
-            providerManager.getProviderByType(turn.providerSetting).generateText(
+            usageRecorder.wrap(
+                providerManager.getProviderByType(turn.providerSetting),
+                UsageTag(UsageSource.COMPRESSION, turn.assistant.id, turn.conversationId),
+            ).generateText(
                 providerSetting = turn.providerSetting,
                 messages = requestMessages + UIMessage.user(compressPrompt),
                 // 助手的输出上限是给聊天回复定的，结构化摘要写不完会被截断；max_tokens 不属于请求前缀，改了不影响缓存
@@ -282,7 +297,7 @@ internal suspend fun buildAgentStep(
         conversationLorebookIds = conversationLorebookIds,
         processingStatus = processingStatus,
         workspaceCwd = workspaceCwd,
-    )
+    ).expandNotices()
     return StepRequest(requestMessages, buildTextGenerationParams(model, assistant, tools, conversationId))
 }
 

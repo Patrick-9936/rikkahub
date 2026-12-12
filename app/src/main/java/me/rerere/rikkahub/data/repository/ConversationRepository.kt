@@ -16,8 +16,6 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.common.android.Logging
 import me.rerere.rikkahub.data.datastore.ConversationSortOrder
 import me.rerere.rikkahub.data.db.AppDatabase
-import me.rerere.rikkahub.data.db.fts.MessageFtsManager
-import me.rerere.rikkahub.data.db.fts.MessageSearchSort
 import me.rerere.rikkahub.data.db.dao.ConversationDAO
 import me.rerere.rikkahub.data.db.dao.ConversationCompactionDAO
 import me.rerere.rikkahub.data.db.dao.FavoriteDAO
@@ -25,6 +23,8 @@ import me.rerere.rikkahub.data.db.dao.MessageNodeDAO
 import me.rerere.rikkahub.data.db.entity.ConversationEntity
 import me.rerere.rikkahub.data.db.entity.ConversationCompactionEntity
 import me.rerere.rikkahub.data.db.entity.MessageNodeEntity
+import me.rerere.rikkahub.data.db.fts.MessageFtsManager
+import me.rerere.rikkahub.data.db.fts.MessageSearchSort
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.model.ConversationCompaction
@@ -71,6 +71,9 @@ class ConversationRepository(
                 }
             }
     }
+
+    suspend fun getTitlesOfAssistant(assistantId: Uuid): Set<String> =
+        conversationDAO.getTitlesOfAssistant(assistantId.toString()).toSet()
 
     fun getConversationsOfAssistantPaging(assistantId: Uuid): Flow<PagingData<Conversation>> = Pager(
         config = PagingConfig(
@@ -300,7 +303,9 @@ class ConversationRepository(
         return if (entity != null) {
             val nodes = loadMessageNodes(entity.id)
             conversationEntityToConversation(entity, nodes)
-        } else null
+        } else {
+            null
+        }
     }
 
     suspend fun existsConversationById(uuid: Uuid): Boolean {
@@ -389,7 +394,10 @@ class ConversationRepository(
         } else {
             conversation
         }
+        val conversationId = conversation.id.toString()
         database.withTransaction {
+            // 收藏表和会话没有外键，要单独删
+            favoriteDAO.deleteNodeFavoritesOfConversation(conversationId)
             // message_node 会通过 CASCADE 自动删除
             conversationDAO.delete(
                 conversationToConversationEntity(conversation)
@@ -399,8 +407,16 @@ class ConversationRepository(
         // authoritative delete has committed, so a failed/rolled-back transaction can't
         // leave the conversation still present but unsearchable (matches insert/update,
         // which already index only after their transaction completes).
-        messageFtsManager.deleteConversation(conversation.id.toString())
+        messageFtsManager.deleteConversation(conversationId)
         filesManager.deleteChatFiles(fullConversation.files)
+    }
+
+    /** 删除这些节点的收藏，节点从会话里移除后调用 */
+    suspend fun deleteNodeFavorites(conversationId: Uuid, nodeIds: Collection<Uuid>) {
+        nodeIds
+            .map { NodeFavoriteAdapter.buildRefKey(conversationId.toString(), it.toString()) }
+            .chunked(500)
+            .forEach { favoriteDAO.deleteByRefKeys(it) }
     }
 
     suspend fun searchMessages(
@@ -457,7 +473,7 @@ class ConversationRepository(
         return ConversationEntity(
             id = conversation.id.toString(),
             title = conversation.title,
-            nodes = "[]",  // nodes 现在存储在单独的表中
+            nodes = "[]", // nodes 现在存储在单独的表中
             createAt = conversation.createAt.toEpochMilli(),
             updateAt = conversation.updateAt.toEpochMilli(),
             assistantId = conversation.assistantId.toString(),
@@ -538,7 +554,6 @@ class ConversationRepository(
 
     suspend fun updateTitle(conversationId: Uuid, title: String) {
         conversationDAO.updateTitle(conversationId.toString(), title)
-        messageFtsManager.updateTitle(conversationId.toString(), title)
     }
 
     suspend fun updateCustomSystemPrompt(conversationId: Uuid, customSystemPrompt: String?) {
@@ -566,10 +581,12 @@ class ConversationRepository(
      * 单列更新会话标题。刻意不走 [updateConversation]：抽屉列表项来自
      * [LightConversationEntity] 投影，messageNodes 为空，若传入 updateConversation
      * 会把消息节点全部删除重建，等于清空聊天记录。
+     *
+     * FTS 索引不用跟着改:3.1.2 起 message_fts 不再写 title/update_at,搜索时标题和时间
+     * 从 conversationentity 读,改名不需要重新索引。
      */
     suspend fun renameConversation(conversationId: Uuid, title: String) {
         conversationDAO.updateTitle(conversationId.toString(), title)
-        messageFtsManager.updateConversationTitle(conversationId.toString(), title)
     }
 
     private fun conversationSummaryToConversation(entity: LightConversationEntity): Conversation {

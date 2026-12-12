@@ -143,7 +143,9 @@ data class MessageNode(
     val isFavorite: Boolean = false,
 ) {
     val currentMessage get() = if (messages.isEmpty() || selectIndex !in messages.indices) {
-        throw IllegalStateException("MessageNode has no valid current message: messages.size=${messages.size}, selectIndex=$selectIndex")
+        throw IllegalStateException(
+            "MessageNode has no valid current message: messages.size=${messages.size}, selectIndex=$selectIndex"
+        )
     } else {
         messages[selectIndex]
     }
@@ -167,8 +169,7 @@ fun Conversation.lastContextTokens(): Int? {
     val message = messages.lastOrNull { it.role == MessageRole.ASSISTANT } ?: return null
     val checkpoint = messages.lastOrNull { it.isContextCheckpoint }
     if (checkpoint != null && checkpoint.createdAt > message.createdAt) return null
-    // 旧消息没有 contextTokens，那时的 usage 只保留最后一步，可以直接用
-    return message.contextTokens ?: message.usage?.let { it.promptTokens + it.completionTokens }
+    return message.contextTokens()
 }
 
 /** 在 [afterNodeId] 节点之后插入压缩检查点；该节点已不存在时返回 null。 */
@@ -177,13 +178,18 @@ internal fun Conversation.insertContextCheckpoint(afterNodeId: Uuid, summary: St
     if (index == -1) return null
     val checkpoint = UIMessage.user(summary).copy(isContextCheckpoint = true).toMessageNode()
     return copy(
-        messageNodes = messageNodes.subList(0, index + 1) + checkpoint + messageNodes.subList(index + 1, messageNodes.size),
+        messageNodes =
+        messageNodes.subList(0, index + 1) + checkpoint + messageNodes.subList(index + 1, messageNodes.size),
     )
 }
 
 /** 有工具调用在等待用户审批：这一轮还没结束，排队的消息要等审批完成后再发 */
 internal val Conversation.isAwaitingToolApproval: Boolean
     get() = currentMessages.any { message -> message.getTools().any { it.isPending } }
+
+/** 等待用户审批的工具调用，和 [isAwaitingToolApproval] 的判断一致 */
+internal val Conversation.pendingToolCalls: List<UIMessagePart.Tool>
+    get() = currentMessages.flatMap { message -> message.getTools().filter { it.isPending } }
 
 /**
  * 去掉还有未执行、又没法继续执行的工具调用的消息（比如还在等待审批），这样的消息发给模型会被拒绝。

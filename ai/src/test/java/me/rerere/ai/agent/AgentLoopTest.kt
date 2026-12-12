@@ -28,6 +28,7 @@ import me.rerere.ai.util.json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -69,7 +70,10 @@ class AgentLoopTest {
 
     @Test
     fun `reply without tool calls completes after one request`() = runTest {
-        provider.stream { text("hello"); finish() }
+        provider.stream {
+            text("hello")
+            finish()
+        }
 
         val events = runToEnd()
 
@@ -92,8 +96,14 @@ class AgentLoopTest {
             received += args
             listOf(UIMessagePart.Text("result"))
         }
-        provider.stream { toolCall("call-1", "search", """{"q":"kotlin"}"""); finish() }
-        provider.stream { text("answer"); finish() }
+        provider.stream {
+            toolCall("call-1", "search", """{"q":"kotlin"}""")
+            finish()
+        }
+        provider.stream {
+            text("answer")
+            finish()
+        }
 
         val finished = runToEnd(request(tools = listOf(search))).finished()
 
@@ -114,10 +124,20 @@ class AgentLoopTest {
     fun `a tool needing approval holds back the whole batch`() = runTest {
         val executed = mutableListOf<String>()
         val tools = listOf(
-            tool("write", needsApproval = true) { executed += "write"; ok() },
-            tool("read") { executed += "read"; ok() },
+            tool("write", needsApproval = true) {
+                executed += "write"
+                ok()
+            },
+            tool("read") {
+                executed += "read"
+                ok()
+            },
         )
-        provider.stream { toolCall("call-1", "write"); toolCall("call-2", "read"); finish() }
+        provider.stream {
+            toolCall("call-1", "write")
+            toolCall("call-2", "read")
+            finish()
+        }
 
         val finished = runToEnd(request(tools = tools)).finished()
 
@@ -132,14 +152,27 @@ class AgentLoopTest {
     fun `resuming after approval runs every remaining tool in call order`() = runTest {
         val executed = mutableListOf<String>()
         val tools = listOf(
-            tool("write", needsApproval = true) { executed += "write"; ok() },
-            tool("read") { executed += "read"; ok() },
+            tool("write", needsApproval = true) {
+                executed += "write"
+                ok()
+            },
+            tool("read") {
+                executed += "read"
+                ok()
+            },
         )
         val user = UIMessage.user("hi")
-        provider.stream { toolCall("call-1", "write"); toolCall("call-2", "read"); finish() }
+        provider.stream {
+            toolCall("call-1", "write")
+            toolCall("call-2", "read")
+            finish()
+        }
         val waiting = runToEnd(request(messages = listOf(user), tools = tools)).finished().message
 
-        provider.stream { text("done"); finish() }
+        provider.stream {
+            text("done")
+            finish()
+        }
         val approved = waiting.withApproval("call-1", ToolApprovalState.Approved)
         val finished = runToEnd(request(messages = listOf(user, approved), tools = tools)).finished()
 
@@ -152,7 +185,10 @@ class AgentLoopTest {
     @Test
     fun `resuming re-checks approval for tools that have not been decided`() = runTest {
         var executed = false
-        val tools = listOf(tool("shell", needsApproval = true) { executed = true; ok() })
+        val tools = listOf(tool("shell", needsApproval = true) {
+            executed = true
+            ok()
+        })
         val message = assistant(UIMessagePart.Tool("call-1", "shell", "{}"))
 
         val finished = runToEnd(request(messages = listOf(UIMessage.user("hi"), message), tools = tools)).finished()
@@ -166,14 +202,23 @@ class AgentLoopTest {
     fun `denied and answered tools get outputs without executing`() = runTest {
         val executed = mutableListOf<String>()
         val tools = listOf(
-            tool("ask_user", needsApproval = true) { executed += "ask_user"; ok() },
-            tool("delete", needsApproval = true) { executed += "delete"; ok() },
+            tool("ask_user", needsApproval = true) {
+                executed += "ask_user"
+                ok()
+            },
+            tool("delete", needsApproval = true) {
+                executed += "delete"
+                ok()
+            },
         )
         val message = assistant(
             UIMessagePart.Tool("call-1", "ask_user", "{}", approvalState = ToolApprovalState.Answered("blue")),
             UIMessagePart.Tool("call-2", "delete", "{}", approvalState = ToolApprovalState.Denied("too risky")),
         )
-        provider.stream { text("ok"); finish() }
+        provider.stream {
+            text("ok")
+            finish()
+        }
 
         val finished = runToEnd(request(messages = listOf(UIMessage.user("hi"), message), tools = tools)).finished()
 
@@ -181,6 +226,9 @@ class AgentLoopTest {
         assertEquals("blue", finished.message.tool("call-1").outputText())
         assertTrue(finished.message.tool("call-2").outputText().contains("too risky"))
         assertTrue(executed.isEmpty())
+        // 没有真正运行的工具不计时
+        assertNull(finished.message.tool("call-1").startedAt)
+        assertNull(finished.message.tool("call-2").startedAt)
     }
 
     @Test
@@ -193,7 +241,11 @@ class AgentLoopTest {
                 awaitCancellation()
             },
         )
-        provider.stream { toolCall("call-1", "first"); toolCall("call-2", "second"); finish() }
+        provider.stream {
+            toolCall("call-1", "first")
+            toolCall("call-2", "second")
+            finish()
+        }
 
         val events = mutableListOf<AgentEvent>()
         val job = launch { runAgent(request(tools = tools), hooks).toList(events) }
@@ -202,14 +254,25 @@ class AgentLoopTest {
 
         val last = (events.last() as AgentEvent.MessageUpdated).message
         assertEquals("first done", last.tool("call-1").outputText())
+        assertNotNull(last.tool("call-1").startedAt)
+        assertNotNull(last.tool("call-1").finishedAt)
         assertFalse(last.tool("call-2").isExecuted)
+        // 开始执行时就写入了 startedAt，界面能实时计时
+        assertNotNull(last.tool("call-2").startedAt)
+        assertNull(last.tool("call-2").finishedAt)
     }
 
     @Test
     fun `tool failures are reported to the model and the run continues`() = runTest {
         val tools = listOf(tool("broken") { throw IllegalStateException("disk full") })
-        provider.stream { toolCall("call-1", "broken"); finish() }
-        provider.stream { text("sorry"); finish() }
+        provider.stream {
+            toolCall("call-1", "broken")
+            finish()
+        }
+        provider.stream {
+            text("sorry")
+            finish()
+        }
 
         val finished = runToEnd(request(tools = tools)).finished()
 
@@ -222,9 +285,19 @@ class AgentLoopTest {
     @Test
     fun `invalid arguments and unknown tools are reported instead of executed`() = runTest {
         var executed = false
-        val tools = listOf(tool("search") { executed = true; ok() })
-        provider.stream { toolCall("call-1", "search", "{bad"); toolCall("call-2", "missing"); finish() }
-        provider.stream { text("ok"); finish() }
+        val tools = listOf(tool("search") {
+            executed = true
+            ok()
+        })
+        provider.stream {
+            toolCall("call-1", "search", "{bad")
+            toolCall("call-2", "missing")
+            finish()
+        }
+        provider.stream {
+            text("ok")
+            finish()
+        }
 
         val message = runToEnd(request(tools = tools)).finished().message
 
@@ -236,10 +309,22 @@ class AgentLoopTest {
     @Test
     fun `a tool returning nothing still counts as executed and does not run again`() = runTest {
         var runs = 0
-        val tools = listOf(tool("silent") { runs++; emptyList() })
-        provider.stream { toolCall("call-1", "silent"); finish() }
-        provider.stream { toolCall("call-2", "silent"); finish() }
-        provider.stream { text("done"); finish() }
+        val tools = listOf(tool("silent") {
+            runs++
+            emptyList()
+        })
+        provider.stream {
+            toolCall("call-1", "silent")
+            finish()
+        }
+        provider.stream {
+            toolCall("call-2", "silent")
+            finish()
+        }
+        provider.stream {
+            text("done")
+            finish()
+        }
 
         val message = runToEnd(request(tools = tools)).finished().message
 
@@ -249,7 +334,10 @@ class AgentLoopTest {
 
     @Test
     fun `step limit ends the run after the last request's tools are executed`() = runTest {
-        provider.stream { toolCall("call-1", "search"); finish() }
+        provider.stream {
+            toolCall("call-1", "search")
+            finish()
+        }
 
         val finished = runToEnd(request(tools = listOf(tool("search")), maxSteps = 1)).finished()
 
@@ -260,8 +348,15 @@ class AgentLoopTest {
 
     @Test
     fun `finishStep only has to process the parts produced by the current step`() = runTest {
-        provider.stream { text("checking"); toolCall("call-1", "search"); finish() }
-        provider.stream { text("done"); finish() }
+        provider.stream {
+            text("checking")
+            toolCall("call-1", "search")
+            finish()
+        }
+        provider.stream {
+            text("done")
+            finish()
+        }
 
         val message = runToEnd(request(tools = listOf(tool("search"))), suffixHooks).finished().message
 
@@ -298,14 +393,23 @@ class AgentLoopTest {
 
     @Test
     fun `usage accumulates across steps while context tokens follow the last request`() = runTest {
-        provider.stream { toolCall("call-1", "search"); usage(100, 10); finish() }
-        provider.stream { text("answer"); usage(150, 20); finish() }
+        provider.stream {
+            toolCall("call-1", "search")
+            usage(100, 10)
+            finish()
+        }
+        provider.stream {
+            text("answer")
+            usage(150, 20)
+            finish()
+        }
 
         val message = runToEnd(request(tools = listOf(tool("search")))).finished().message
 
         assertEquals(250, message.usage?.promptTokens)
         assertEquals(30, message.usage?.completionTokens)
-        assertEquals(170, message.contextTokens)
+        assertEquals(TokenUsage(promptTokens = 150, completionTokens = 20, totalTokens = 170), message.lastUsage)
+        assertEquals(2, message.stepCount)
         assertNotNull(message.generationTimeMs)
     }
 
@@ -315,7 +419,10 @@ class AgentLoopTest {
             text("partial")
             throw IOException("connection reset")
         }
-        provider.stream { text("full"); finish() }
+        provider.stream {
+            text("full")
+            finish()
+        }
 
         val events = runToEnd(request(retry = RetryPolicy.NETWORK))
 
@@ -330,7 +437,10 @@ class AgentLoopTest {
 
     @Test
     fun `failures in the collector are not retried as network errors`() = runTest {
-        provider.stream { text("hello"); finish() }
+        provider.stream {
+            text("hello")
+            finish()
+        }
 
         val error = runCatching {
             runAgent(request(retry = RetryPolicy.NETWORK), hooks).collect { event ->
@@ -372,7 +482,7 @@ class AgentLoopTest {
         assertTrue(message.tool("call-1").isExecuted)
         assertEquals(listOf("let me search", "answer"), message.texts())
         assertEquals(30, message.usage?.promptTokens)
-        assertEquals(23, message.contextTokens)
+        assertEquals(TokenUsage(promptTokens = 20, completionTokens = 3), message.lastUsage)
         assertEquals(setOf(message.id), events.messageIds())
     }
 
@@ -459,7 +569,83 @@ class AgentLoopTest {
         assertEquals("tool_failed", envelope["error"]?.jsonPrimitive?.content)
         assertEquals(500, envelope["detail"]!!.jsonPrimitive.content.length)
         assertEquals("IllegalStateException", envelope["exception"]?.jsonPrimitive?.content)
-        assertFalse("стектрейс остаётся в logcat, а не в контексте", output.contains("at me.rerere"))
+        assertFalse("стектрейс остаётся в logcat, а не в контексте", output.contains("at me.rerere")))
+    }
+
+    @Test
+    fun `pending parts start a new turn and go out with the first request`() = runTest {
+        val noticeHooks = PendingHooks(hooks, listOf(notice("a")))
+        provider.stream {
+            text("seen")
+            finish()
+        }
+
+        val events = runToEnd(hooks = noticeHooks)
+
+        val message = events.finished().message
+        assertEquals(notice("a"), message.parts.first())
+        assertEquals(listOf("seen"), message.texts())
+        assertEquals(model.id, message.modelId)
+        assertEquals(notice("a"), provider.requests.single().messages.last().parts.single())
+        // 追加的 part 不算这一步生成的
+        assertEquals(listOf(1), hooks.newPartsFrom)
+        assertEquals(setOf(message.id), events.messageIds())
+    }
+
+    @Test
+    fun `pending parts are appended after executed tools`() = runTest {
+        val noticeHooks = PendingHooks(hooks, emptyList(), listOf(notice("a")))
+        provider.stream {
+            toolCall("call-1", "search")
+            finish()
+        }
+        provider.stream {
+            text("done")
+            finish()
+        }
+
+        val message = runToEnd(request(tools = listOf(tool("search"))), noticeHooks).finished().message
+
+        assertEquals(
+            listOf(UIMessagePart.Tool::class, UIMessagePart.Notice::class, UIMessagePart.Text::class),
+            message.parts.map { it::class },
+        )
+        assertEquals(notice("a"), provider.requests[1].messages.last().parts.last())
+    }
+
+    @Test
+    fun `a message ending with a notice is answered as a new turn`() = runTest {
+        val noticeHooks = PendingHooks(hooks, listOf(notice("b")))
+        provider.stream {
+            text("handled")
+            finish()
+        }
+
+        val message = runToEnd(
+            request(messages = listOf(UIMessage.user("hi"), assistant(notice("a")))),
+            noticeHooks,
+        ).finished().message
+
+        assertEquals(listOf(notice("a"), notice("b")), message.parts.take(2))
+        assertEquals(listOf("handled"), message.texts())
+        assertEquals(model.id, message.modelId)
+    }
+
+    @Test
+    fun `continuing a reply does not ask for pending parts`() = runTest {
+        val noticeHooks = PendingHooks(hooks, listOf(notice("a")))
+        provider.stream {
+            text(" more", id = "more")
+            finish()
+        }
+
+        val message = runToEnd(
+            request(messages = listOf(UIMessage.user("hi"), assistant(UIMessagePart.Text("partial")))),
+            noticeHooks,
+        ).finished().message
+
+        assertEquals(0, noticeHooks.calls)
+        assertTrue(message.parts.none { it is UIMessagePart.Notice })
     }
 }
 
@@ -515,6 +701,22 @@ private class RecordingHooks(private val model: Model) : AgentHooks {
         return message
     }
 }
+
+/** 依次返回预设的 pending parts，用完后返回空 */
+private class PendingHooks(
+    delegate: AgentHooks,
+    vararg batches: List<UIMessagePart>,
+) : AgentHooks by delegate {
+    private val batches = ArrayDeque(batches.toList())
+    var calls = 0
+
+    override suspend fun pendingParts(): List<UIMessagePart> {
+        calls++
+        return batches.removeFirstOrNull().orEmpty()
+    }
+}
+
+private fun notice(name: String) = UIMessagePart.Notice(title = name, text = "<notice>$name</notice>")
 
 private suspend fun FlowCollector<StreamChunk>.text(text: String, id: String = "text") {
     emit(StreamChunk.TextStart(id))

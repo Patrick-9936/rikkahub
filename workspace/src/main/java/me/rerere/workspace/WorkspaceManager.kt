@@ -14,19 +14,22 @@ class WorkspaceManager(
     private val bindMounts: List<WorkspaceBindMount> = emptyList(),
 ) {
     private val fileSystem = WorkspaceFileSystem(config)
-    private val background = WorkspaceBackgroundProcesses()
-
-    // 让 startBackground 的启动+注册 与 deleteWorkspace 的 killAll+删除 互斥:
-    // 要么启动先完成(随后被 killAll 杀掉), 要么删除先完成(随后 shellRunner.start 因 rootfs
-    // 缺失而失败并抛出), 不会出现"进程活着但 workspace 目录已删"的孤儿进程
-    private val backgroundLifecycleLock = Any()
 
     // 按 target 长度降序, 保证 /a/b 优先于 /a 匹配
     private val sortedBindMounts = bindMounts.sortedByDescending { it.target.trimEnd('/').length }
 
+    val layout = WorkspaceLayout(
+        workspaceDir = ROOTFS_WORKSPACE_DIR,
+        writableRoots = listOf(ROOTFS_WORKSPACE_DIR, "/tmp") +
+            bindMounts.filter { it.writable }.map { it.target.trimEnd('/') },
+    )
+
     init {
         baseDir.mkdirs()
     }
+
+    fun backend(root: String, shellCompatibilityMode: Boolean = false): WorkspaceBackend =
+        LocalWorkspaceBackend(this, root, shellCompatibilityMode)
 
     fun ensureWorkspace(root: String): File {
         val dir = workspaceDir(root)
@@ -51,23 +54,14 @@ class WorkspaceManager(
 
     fun rootfsShell(root: String): String = rootfsShell(linuxDir(root))
 
-    fun deleteWorkspace(root: String): Boolean = synchronized(backgroundLifecycleLock) {
-        // 先杀掉该 workspace 所有后台进程, 再删目录, 避免进程仍持有已删除目录下的 fd
-        killAllBackground(root)
-        workspaceDir(root).deleteRecursively()
-    }
+    fun deleteWorkspace(root: String): Boolean = workspaceDir(root).deleteRecursively()
 
     fun listFiles(
         root: String,
         path: String = "",
         area: WorkspaceStorageArea = WorkspaceStorageArea.FILES,
-        limit: Int? = null,
     ): List<WorkspaceFileEntry> =
-        if (limit == null) {
-            fileSystem.list(areaDir(root, area), path)
-        } else {
-            fileSystem.list(areaDir(root, area), path, limit)
-        }
+        fileSystem.list(areaDir(root, area), path)
 
     fun readText(
         root: String,
@@ -172,13 +166,8 @@ class WorkspaceManager(
         outputStream.use { out -> file.inputStream().use { it.copyTo(out) } }
     }
 
-    /** 按 Rootfs 内绝对路径递归列出目录树, 支持 /workspace、bind mount 与 Rootfs 内部路径 */
-    fun rootfsTree(root: String, path: String, maxDepth: Int = 10): WorkspaceTreeResult {
-        val location = resolveRootfsPath(root, path)
-        return fileSystem.tree(location.rootDir, location.relativePath, maxDepth)
-    }
-
-    private fun resolveRootfsFile(root: String, path: String): File {
+    /** Rootfs 内绝对路径对应的宿主机文件, 不检查是否存在 */
+    fun resolveRootfsFile(root: String, path: String): File {
         val location = resolveRootfsPath(root, path)
         return fileSystem.resolve(location.rootDir, location.relativePath)
     }
@@ -219,67 +208,63 @@ class WorkspaceManager(
         timeoutMillis: Long = DEFAULT_COMMAND_TIMEOUT_MS,
         stdin: ByteArray? = null,
         shellCompatibilityMode: Boolean = false,
-    ): WorkspaceCommandResult {
-        require(command.isNotBlank()) { "Command is required" }
-        val workingDir = resolveCommandWorkingDir(root, cwd)
+    ): WorkspaceCommandResult =
+        shellRunner.execute(shellContext(root, command, cwd, timeoutMillis, stdin, shellCompatibilityMode))
 
-        return shellRunner.execute(
-            WorkspaceShellContext(
-                root = root,
-                command = command,
-                cwd = cwd,
+    fun startBackgroundCommand(
+        root: String,
+        command: String,
+        cwd: String,
+        id: String,
+        shellCompatibilityMode: Boolean = false,
+    ): WorkspaceBackgroundCommand =
+        shellRunner.startBackground(shellContext(root, command, cwd, 0, null, shellCompatibilityMode), id)
+
+    private fun shellContext(
+        root: String,
+        command: String,
+        cwd: String,
+        timeoutMillis: Long,
+        stdin: ByteArray?,
+        shellCompatibilityMode: Boolean,
+    ): WorkspaceShellContext {
+        require(command.isNotBlank()) { "Command is required" }
+        val workingDir = fileSystem.resolve(filesDir(root), cwd)
+        require(workingDir.exists()) { "Working directory does not exist: $cwd" }
+        require(workingDir.isDirectory) { "Working path is not a directory: $cwd" }
+
+        return WorkspaceShellContext(
+            root = root,
+            command = command,
+            cwd = cwd,
+            filesDir = filesDir(root),
+            linuxDir = linuxDir(root),
+            tempDir = tempDir(root),
+            workingDir = workingDir,
+            timeoutMillis = timeoutMillis,
+            stdin = stdin,
+            bindMounts = bindMounts,
+            shellCompatibilityMode = shellCompatibilityMode,
+        )
+    }
+
+    /** 交互式终端启动前的准备: 补齐目录, 并按当前网络刷新 Rootfs 的 DNS 等配置 */
+    fun prepareTerminal(root: String, nameservers: List<String>) {
+        ensureWorkspace(root)
+        bindMounts.forEach { it.source.mkdirs() }
+        RootfsPatcher().patch(linuxDir(root), RootfsPatchOptions(nameservers = nameservers))
+    }
+
+    fun terminalLaunch(root: String, shellCompatibilityMode: Boolean): WorkspaceTerminalLaunch? =
+        shellRunner.terminalLaunch(
+            WorkspaceTerminalContext(
                 filesDir = filesDir(root),
                 linuxDir = linuxDir(root),
                 tempDir = tempDir(root),
-                workingDir = workingDir,
-                timeoutMillis = timeoutMillis,
-                stdin = stdin,
                 bindMounts = bindMounts,
                 shellCompatibilityMode = shellCompatibilityMode,
             )
         )
-    }
-
-    /**
-     * Starts [command] as a long-lived background process for [root]. The process runs
-     * in the foreground of its own proot invocation; the caller polls/kills it via
-     * [backgroundStatus]/[killBackground]. Throws IllegalStateException if [root] is
-     * already at the running-process cap.
-     */
-    fun startBackground(root: String, command: String, cwd: String = ""): BackgroundStatus =
-        synchronized(backgroundLifecycleLock) {
-            require(command.isNotBlank()) { "Command is required" }
-            val workingDir = resolveCommandWorkingDir(root, cwd)
-
-            val process = shellRunner.start(
-                WorkspaceShellContext(
-                    root = root,
-                    command = command,
-                    cwd = cwd,
-                    filesDir = filesDir(root),
-                    linuxDir = linuxDir(root),
-                    tempDir = tempDir(root),
-                    workingDir = workingDir,
-                    timeoutMillis = 0L,
-                )
-            )
-            background.start(root, process, command, cwd)
-        }
-
-    fun backgroundStatus(root: String, id: String): BackgroundStatus? = background.status(root, id)
-
-    fun listBackground(root: String): List<BackgroundStatus> = background.list(root)
-
-    fun killBackground(root: String, id: String): Boolean = background.kill(root, id)
-
-    fun killAllBackground(root: String) = background.killAll(root)
-
-    private fun resolveCommandWorkingDir(root: String, cwd: String): File {
-        val workingDir = fileSystem.resolve(filesDir(root), cwd)
-        require(workingDir.exists()) { "Working directory does not exist: $cwd" }
-        require(workingDir.isDirectory) { "Working path is not a directory: $cwd" }
-        return workingDir
-    }
 
     private fun requireValidRoot(root: String) {
         require(root.matches(ROOT_NAME_REGEX)) {
@@ -313,6 +298,9 @@ class WorkspaceManager(
 
         /** Rootfs 内工作区文件区的挂载点 */
         const val ROOTFS_WORKSPACE_DIR = "/workspace"
+
+        /** Rootfs 内执行命令时的 HOME */
+        const val ROOTFS_HOME_DIR = "/root"
 
         /** 由宿主机透传的内核伪文件系统, 只能通过 shell 访问 */
         val KERNEL_FS_MOUNTS = listOf("/dev", "/proc", "/sys")

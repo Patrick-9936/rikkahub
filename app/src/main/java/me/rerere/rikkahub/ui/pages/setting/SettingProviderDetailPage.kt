@@ -75,7 +75,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.fastFilter
 import androidx.compose.ui.util.fastForEach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.ui.toast.ToastType
@@ -90,6 +89,8 @@ import me.rerere.ai.provider.ModelType
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.provider.filterByKeywords
+import me.rerere.ai.provider.supportsQuota
 import me.rerere.ai.registry.ModelRegistry
 import me.rerere.ai.ui.UIMessage
 import me.rerere.hugeicons.HugeIcons
@@ -105,12 +106,13 @@ import me.rerere.hugeicons.stroke.Share01
 import me.rerere.hugeicons.stroke.Tick01
 import me.rerere.hugeicons.stroke.Tools
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.ai.account.preserveCredential
 import me.rerere.rikkahub.ui.components.ai.ExtensionEmptyState
 import me.rerere.rikkahub.ui.components.ai.ModelAbilityTag
 import me.rerere.rikkahub.ui.components.ai.ModelModalityTag
 import me.rerere.rikkahub.ui.components.ai.ModelSelector
 import me.rerere.rikkahub.ui.components.ai.ModelTypeTag
-import me.rerere.rikkahub.ui.components.ai.ProviderBalanceText
+import me.rerere.rikkahub.ui.components.ai.ProviderQuotaText
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.AutoAIIcon
 import me.rerere.rikkahub.ui.components.ui.CardGroup
@@ -138,7 +140,7 @@ import me.rerere.rikkahub.ui.pages.setting.components.CodexProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.GeminiProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.GrokProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderConnectionTester
-import me.rerere.rikkahub.ui.pages.setting.components.SettingProviderBalanceOption
+import me.rerere.rikkahub.ui.pages.setting.components.SettingProviderQuotaQuery
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.utils.UiState
@@ -188,7 +190,7 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
             latest.copy(
                 providers = latest.providers.map {
                     if (newProvider.id == it.id) {
-                        newProvider
+                        newProvider.preserveCredential(it)
                     } else {
                         it
                     }
@@ -221,9 +223,10 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
                     }
                 },
                 actions = {
+                    // 账号型提供商离开账号就没法用，不提供分享
                     if (
+                        provider !is ProviderSetting.Account &&
                         provider !is ProviderSetting.Codex &&
-                        provider !is ProviderSetting.Grok &&
                         provider !is ProviderSetting.GeminiOAuth
                     ) {
                         val shareSheetState = rememberShareSheetState()
@@ -351,15 +354,15 @@ private fun SettingProviderConfigPage(
                 }
             )
 
-            if (internalProvider is ProviderSetting.OpenAI) {
-                SettingProviderBalanceOption(
-                    provider = internalProvider,
-                    balanceOption = internalProvider.balanceOption,
-                    // 余额按已保存的配置查，没开就不留这一行
-                    supportingContent = if (provider.balanceOption.enabled) {
-                        { ProviderBalanceText(providerSetting = provider) }
+            // 账号类的额度查询写死在 Provider 里，没有这一项
+            (internalProvider as? ProviderSetting.ApiKey)?.let { apiKeyProvider ->
+                SettingProviderQuotaQuery(
+                    provider = apiKeyProvider,
+                    // 额度按已保存的配置查，没开就不留这一行
+                    supportingContent = if (provider.supportsQuota) {
+                        { ProviderQuotaText(providerSetting = provider) }
                     } else null,
-                    onEdit = { internalProvider = internalProvider.copyProvider(balanceOption = it) }
+                    onEdit = { internalProvider = apiKeyProvider.withQuotaQuery(it) }
                 )
             }
 
@@ -709,13 +712,16 @@ private fun ModelSettingsForm(
                             .padding(vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        ProviderOverrideSettings(
-                            providerOverride = model.providerOverwrite,
-                            onUpdateProviderOverride = { providerOverride ->
-                                onModelChange(model.copy(providerOverwrite = providerOverride))
-                            },
-                            parentProvider = parentProvider
-                        )
+                        // 覆盖配置是提供商的独立副本，账号凭据不能复制出去，账号型提供商不支持覆盖
+                        if (parentProvider !is ProviderSetting.Account) {
+                            ProviderOverrideSettings(
+                                providerOverride = model.providerOverwrite,
+                                onUpdateProviderOverride = { providerOverride ->
+                                    onModelChange(model.copy(providerOverwrite = providerOverride))
+                                },
+                                parentProvider = parentProvider
+                            )
+                        }
 
                         CustomHeaders(
                             headers = model.customHeaders,
@@ -910,17 +916,7 @@ private fun ModelPicker(
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         ) {
             var filterText by remember { mutableStateOf("") }
-            val filterKeywords = filterText.split(" ").filter { it.isNotBlank() }
-            val filteredModels = models.fastFilter {
-                if (filterKeywords.isEmpty()) {
-                    true
-                } else {
-                    filterKeywords.all { keyword ->
-                        it.modelId.contains(keyword, ignoreCase = true) ||
-                            it.displayName.contains(keyword, ignoreCase = true)
-                    }
-                }
-            }
+            val filteredModels = models.filterByKeywords(filterText)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

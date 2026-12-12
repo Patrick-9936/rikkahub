@@ -2,24 +2,35 @@ package me.rerere.ai.provider
 
 import android.content.Context
 import me.rerere.ai.provider.providers.AICoreProvider
+import me.rerere.ai.provider.providers.chatgpt.ChatGPTProvider
 import me.rerere.ai.provider.providers.claude.ClaudeProvider
 import me.rerere.ai.provider.providers.google.GoogleProvider
+import me.rerere.ai.provider.providers.grok.GrokProvider
 import me.rerere.ai.provider.providers.openai.OpenAIProvider
+import me.rerere.ai.util.ImageEncodeCache
 import okhttp3.OkHttpClient
 
 /**
  * Provider管理器，负责注册和获取Provider实例
  */
-class ProviderManager(client: OkHttpClient, context: Context) {
+class ProviderManager(
+    client: OkHttpClient,
+    context: Context,
+    accountCredentials: AccountCredentialProvider,
+) {
     // 存储已注册的Provider实例
     private val providers = mutableMapOf<String, Provider<*>>()
 
     init {
+        ImageEncodeCache.init(context.cacheDir)
+
         // 注册默认Provider
         registerProvider("openai", OpenAIProvider(client, context))
         registerProvider("google", GoogleProvider(client, context))
         registerProvider("claude", ClaudeProvider(client, context))
         registerProvider("aicore", AICoreProvider(context))
+        registerProvider("chatgpt", ChatGPTProvider(client, accountCredentials))
+        registerProvider("grok", GrokProvider(client, accountCredentials))
     }
 
     /**
@@ -54,6 +65,7 @@ class ProviderManager(client: OkHttpClient, context: Context) {
             is ProviderSetting.OpenAI -> getProvider("openai")
             is ProviderSetting.Google -> getProvider("google")
             is ProviderSetting.Claude -> getProvider("claude")
+            is ProviderSetting.ChatGPT -> getProvider("chatgpt")
             is ProviderSetting.AICore -> getProvider("aicore")
             is ProviderSetting.LiteRtLocal -> getProvider("local_litert")
             is ProviderSetting.LlamaCppLocal -> getProvider("local_llamacpp")

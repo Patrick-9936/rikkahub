@@ -1,42 +1,47 @@
 package me.rerere.rikkahub.ui.pages.extensions.skills
 
-import android.content.Context
+import android.app.Application
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import me.rerere.rikkahub.data.files.FileUtils
-import me.rerere.rikkahub.data.skills.SkillFrontmatterParser
-import me.rerere.rikkahub.data.skills.SkillManager
-import me.rerere.rikkahub.data.skills.SkillMetadata
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.ai.net.withEgressGuard
+import me.rerere.rikkahub.data.ai.tools.local.readBounded
+import me.rerere.rikkahub.data.files.FileUtils
+import me.rerere.rikkahub.data.skills.InvalidSkillDir
+import me.rerere.rikkahub.data.skills.SkillManager
+import me.rerere.rikkahub.data.skills.SkillMetadata
+import me.rerere.rikkahub.data.skills.SkillValidationException
+import me.rerere.rikkahub.data.skills.SkillValidator
 import me.rerere.rikkahub.skills.CatalogEntry
 import me.rerere.rikkahub.skills.SkillCatalog
 import me.rerere.rikkahub.skills.SkillUrlImporter
 import me.rerere.rikkahub.skills.SkillZipError
 import me.rerere.rikkahub.skills.SkillZipImporter
 import me.rerere.rikkahub.skills.loadCatalogFromAssets
-import java.util.LinkedHashMap
-import org.json.JSONArray
-import java.io.File
-import java.nio.file.Files
-import kotlin.collections.iterator
-import java.util.concurrent.TimeUnit
-import me.rerere.rikkahub.data.ai.net.withEgressGuard
-import me.rerere.rikkahub.data.ai.tools.local.readBounded
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.nio.file.Files
+import java.util.LinkedHashMap
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
+import kotlin.collections.iterator
 
 class SkillsVM(
-    private val context: Context,
+    private val context: Application,
     private val skillManager: SkillManager,
     private val urlImporter: SkillUrlImporter,
 ) : ViewModel() {
@@ -46,8 +51,12 @@ class SkillsVM(
         private const val MAX_MD_BYTES = 1L * 1024 * 1024 // 1 MB cap on local .md
         private const val MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024 // 64 MB cap on skill archives
     }
+
     private val _skills = MutableStateFlow<List<SkillMetadata>>(emptyList())
     val skills = _skills.asStateFlow()
+
+    private val _invalidSkillDirs = MutableStateFlow<List<InvalidSkillDir>>(emptyList())
+    val invalidSkillDirs = _invalidSkillDirs.asStateFlow()
 
     /**
      * Phase 19D — flow-derived snapshot of currently-installed skill names. The catalog
@@ -67,34 +76,81 @@ class SkillsVM(
 
     private fun loadSkills() {
         viewModelScope.launch(Dispatchers.IO) {
-            _skills.value = skillManager.listSkills()
+            refreshSkills()
+        }
+    }
+
+    private fun refreshSkills() {
+        _skills.value = skillManager.listSkills()
+        _invalidSkillDirs.value = skillManager.listInvalidSkillDirs()
+    }
+
+    fun deleteInvalidSkillDir(dirName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            skillManager.deleteInvalidSkillDir(dirName)
+            refreshSkills()
         }
     }
 
     fun saveSkill(name: String, content: String, onResult: (Boolean) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = skillManager.saveSkill(name, content)
-            _skills.value = skillManager.listSkills()
+            refreshSkills()
             withContext(Dispatchers.Main) {
                 onResult(result != null)
             }
         }
     }
 
-    fun deleteSkill(name: String) {
+    fun deleteSkill(skill: SkillMetadata) {
         viewModelScope.launch(Dispatchers.IO) {
-            skillManager.deleteSkill(name)
-            _skills.value = skillManager.listSkills()
+            skillManager.deleteSkill(skill)
+            refreshSkills()
         }
     }
 
     fun getSkillsDir() = skillManager.getSkillsDir()
 
+    fun importSkillFromFile(uri: Uri, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val fileName = FileUtils.getFileNameFromUri(context, uri).orEmpty()
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: run {
+                        withContext(Dispatchers.Main) {
+                            onResult(false, context.getString(R.string.skills_page_import_error_read_file))
+                        }
+                        return@launch
+                    }
+
+                val importedNames = if (isZipFile(fileName, bytes)) {
+                    importSkillsFromZip(bytes)
+                } else {
+                    importSkillMarkdown(bytes)
+                }
+
+                refreshSkills()
+                withContext(Dispatchers.Main) {
+                    onResult(true, importedNames.joinToString())
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    onResult(
+                        false,
+                        e.message ?: context.getString(R.string.skills_page_unknown_error)
+                    )
+                }
+            }
+        }
+    }
+
     fun importSkillFromGitHub(repoUrl: String, onResult: (Boolean, String) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val info = parseGitHubUrl(repoUrl) ?: run {
-                    withContext(Dispatchers.Main) { onResult(false, "Invalid GitHub repository URL") }
+                    withContext(
+                        Dispatchers.Main
+                    ) { onResult(false, context.getString(R.string.skills_page_import_error_invalid_github_url)) }
                     return@launch
                 }
 
@@ -102,24 +158,28 @@ class SkillsVM(
                 val files = mutableListOf<Pair<String, String>>() // relativePath -> downloadUrl
                 val listed = listFilesRecursively(info.owner, info.repo, info.branch, info.path, info.path, files)
                 if (!listed) {
-                    withContext(Dispatchers.Main) { onResult(false, "Failed to list GitHub directory contents") }
+                    withContext(
+                        Dispatchers.Main
+                    ) { onResult(false, context.getString(R.string.skills_page_import_error_github_list_failed)) }
                     return@launch
                 }
 
                 val skillMdEntry = files.find { it.first == "SKILL.md" } ?: run {
-                    withContext(Dispatchers.Main) { onResult(false, "No SKILL.md found in the directory") }
+                    withContext(
+                        Dispatchers.Main
+                    ) { onResult(false, context.getString(R.string.skills_page_import_error_no_skill_md)) }
                     return@launch
                 }
 
                 val skillMdBytes = downloadBytes(skillMdEntry.second) ?: run {
-                    withContext(Dispatchers.Main) { onResult(false, "Failed to download SKILL.md — check the URL and your network") }
+                    withContext(
+                        Dispatchers.Main
+                    ) { onResult(false, context.getString(R.string.skills_page_import_error_download_skill_md)) }
                     return@launch
                 }
 
-                val frontmatter = SkillFrontmatterParser.parse(skillMdBytes.toString(Charsets.UTF_8))
-                val name = frontmatter["name"]
-                if (name.isNullOrBlank()) {
-                    withContext(Dispatchers.Main) { onResult(false, "SKILL.md is missing the required 'name' field") }
+                val name = SkillValidator.validate(skillMdBytes.toString(Charsets.UTF_8)).getOrElse {
+                    withContext(Dispatchers.Main) { onResult(false, invalidFormatMessage("SKILL.md", it)) }
                     return@launch
                 }
 
@@ -128,7 +188,14 @@ class SkillsVM(
                 for ((relativePath, downloadUrl) in files) {
                     val content = if (relativePath == "SKILL.md") skillMdBytes else downloadBytes(downloadUrl)
                     if (content == null) {
-                        withContext(Dispatchers.Main) { onResult(false, "Failed to download file: $relativePath") }
+                        withContext(
+                            Dispatchers.Main
+                        ) {
+                            onResult(
+                                false,
+                                context.getString(R.string.skills_page_import_error_download_file, relativePath)
+                            )
+                        }
                         return@launch
                     }
                     fileContents[relativePath] = content
@@ -136,16 +203,133 @@ class SkillsVM(
 
                 val saved = skillManager.saveSkillFileBytesAtomically(name, fileContents)
                 if (!saved) {
-                    withContext(Dispatchers.Main) { onResult(false, "Failed to save skill files") }
+                    withContext(
+                        Dispatchers.Main
+                    ) { onResult(false, context.getString(R.string.skills_page_import_error_save_failed, name)) }
                     return@launch
                 }
 
-                _skills.value = skillManager.listSkills()
+                refreshSkills()
                 withContext(Dispatchers.Main) { onResult(true, name) }
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) { onResult(false, e.message ?: "Unknown error") }
+                e.printStackTrace()
+                withContext(Dispatchers.Main) {
+                    onResult(
+                        false,
+                        e.message ?: context.getString(R.string.skills_page_unknown_error)
+                    )
+                }
             }
         }
+    }
+
+    private fun invalidFormatMessage(path: String, error: Throwable): String {
+        val reason = (error as? SkillValidationException)?.error
+            ?.let { context.getString(it.messageRes, *it.formatArgs) }
+            ?: error.message.orEmpty()
+        return context.getString(R.string.skills_page_import_error_invalid_format, path, reason)
+    }
+
+    private fun importSkillMarkdown(bytes: ByteArray): List<String> {
+        val content = bytes.toString(Charsets.UTF_8)
+        val name = SkillValidator.validate(content).getOrElse { error(invalidFormatMessage("SKILL.md", it)) }
+        val saved = skillManager.saveSkill(name, content) ?: error(context.getString(R.string.skills_page_save_failed))
+        return listOf(saved.name)
+    }
+
+    private fun importSkillsFromZip(bytes: ByteArray): List<String> {
+        val files = LinkedHashMap<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zipInput ->
+            while (true) {
+                val entry = zipInput.nextEntry ?: break
+                try {
+                    if (!entry.isDirectory) {
+                        val path = normalizeZipEntryPath(entry.name)
+                        if (path != null) {
+                            files[path] = zipInput.readBytes()
+                        }
+                    }
+                } finally {
+                    zipInput.closeEntry()
+                }
+            }
+        }
+
+        val skillMdPaths = files.keys
+            .filter { it.substringAfterLast('/').equals("SKILL.md", ignoreCase = true) }
+            .sorted()
+        if (skillMdPaths.isEmpty()) {
+            error(context.getString(R.string.skills_page_import_error_zip_no_skill_md))
+        }
+        val skillBasePaths = skillMdPaths.map {
+            it.substringBeforeLast('/', missingDelimiterValue = "")
+        }
+
+        val importedNames = mutableListOf<String>()
+        for (skillMdPath in skillMdPaths) {
+            val skillContent = files[skillMdPath]?.toString(Charsets.UTF_8)
+                ?: error(context.getString(R.string.skills_page_import_error_read_entry, skillMdPath))
+            val name = SkillValidator.validate(skillContent).getOrElse { error(invalidFormatMessage(skillMdPath, it)) }
+
+            val basePath = skillMdPath.substringBeforeLast('/', missingDelimiterValue = "")
+            val skillFiles = LinkedHashMap<String, ByteArray>()
+            for ((path, content) in files) {
+                if (isInsideNestedSkill(path, basePath, skillBasePaths)) continue
+                val relativePath = relativeToSkillBase(path, basePath) ?: continue
+                val targetPath = if (relativePath.equals("SKILL.md", ignoreCase = true)) {
+                    "SKILL.md"
+                } else {
+                    relativePath
+                }
+                skillFiles[targetPath] = content
+            }
+
+            val saved = skillManager.saveSkillFileBytesAtomically(name, skillFiles)
+            if (!saved) {
+                error(context.getString(R.string.skills_page_import_error_save_failed, name))
+            }
+            importedNames += name
+        }
+        return importedNames.distinct()
+    }
+
+    private fun isInsideNestedSkill(path: String, basePath: String, skillBasePaths: List<String>): Boolean {
+        return skillBasePaths.any { otherBasePath ->
+            otherBasePath != basePath &&
+                isPathInsideBase(path, otherBasePath) &&
+                (basePath.isBlank() || isPathInsideBase(otherBasePath, basePath))
+        }
+    }
+
+    private fun isPathInsideBase(path: String, basePath: String): Boolean {
+        return basePath.isBlank() || path == basePath || path.startsWith("$basePath/")
+    }
+
+    private fun relativeToSkillBase(path: String, basePath: String): String? {
+        if (basePath.isBlank()) return path
+        if (path == basePath) return null
+        return path.removePrefix("$basePath/").takeIf { it != path }
+    }
+
+    private fun normalizeZipEntryPath(path: String): String? {
+        val parts = path.replace('\\', '/')
+            .trimStart('/')
+            .split('/')
+            .filter { it.isNotBlank() && it != "." }
+        if (parts.isEmpty() || parts.any { it == ".." }) return null
+        return parts.joinToString("/")
+    }
+
+    private fun isZipFile(fileName: String, bytes: ByteArray): Boolean {
+        return fileName.endsWith(".zip", ignoreCase = true) ||
+            bytes.startsWithBytes(0x50, 0x4B, 0x03, 0x04) ||
+            bytes.startsWithBytes(0x50, 0x4B, 0x05, 0x06) ||
+            bytes.startsWithBytes(0x50, 0x4B, 0x07, 0x08)
+    }
+
+    private fun ByteArray.startsWithBytes(vararg values: Int): Boolean {
+        if (size < values.size) return false
+        return values.indices.all { index -> (this[index].toInt() and 0xFF) == values[index] }
     }
 
     /**
@@ -157,7 +341,7 @@ class SkillsVM(
      *    + HTML guard + transcoder pipeline as the GitHub URL path).
      *  - `.zip` (or `application/zip` MIME): extract via [SkillZipImporter] to a temp dir
      *    inside the app's cache, locate the SKILL.md, copy every file inside that root
-     *    into the SkillManager via [SkillManager.saveSkillFilesAtomically].
+     *    into the SkillManager via [SkillManager.saveSkillFileBytesAtomically].
      *
      * On failure, [onResult] receives `false` + a localised-string-key (`skill_import_*`)
      * the UI looks up via stringResource. On success, [onResult] receives `true` + the
@@ -172,7 +356,7 @@ class SkillsVM(
                     LocalFileType.Zip -> importLocalZip(uri)
                     LocalFileType.Unsupported -> false to "skill_import_unsupported_file_type"
                 }
-                _skills.value = skillManager.listSkills()
+                refreshSkills()
                 withContext(Dispatchers.Main) { onResult(outcome.first, outcome.second) }
             } catch (t: Throwable) {
                 Log.w(TAG, "importFromLocalFile failed for $uri", t)
@@ -200,7 +384,7 @@ class SkillsVM(
                 // this tap is a deliberate reinstall — reinstallBundledSkill() clears any
                 // deletion record and reseeds, and is a no-op when there was nothing to clear.
                 skillManager.reinstallBundledSkill(entry.name)
-                _skills.value = skillManager.listSkills()
+                refreshSkills()
                 withContext(Dispatchers.Main) { onResult(true, entry.name) }
                 return@launch
             }
@@ -217,7 +401,7 @@ class SkillsVM(
                 is SkillUrlImporter.Result.Ok -> true to result.metadata.name
                 is SkillUrlImporter.Result.Err -> false to result.detail
             }
-            _skills.value = skillManager.listSkills()
+            refreshSkills()
             withContext(Dispatchers.Main) { onResult(ok, msg) }
         }
     }
@@ -307,9 +491,9 @@ class SkillsVM(
             val skillMd = rootDir.resolve("SKILL.md").takeIf { it.exists() }
                 ?: rootDir.listFiles()?.firstOrNull { it.isFile && it.name.equals("SKILL.md", ignoreCase = true) }
                 ?: return false to "skill_import_missing_skill_md"
-            val frontmatter = SkillFrontmatterParser.parse(skillMd.readText())
-            val skillName = frontmatter["name"]?.takeIf { it.isNotBlank() }
-                ?: return false to "skill_import_missing_skill_md"
+            val skillName = SkillValidator.validate(skillMd.readText()).getOrElse {
+                return false to invalidFormatMessage("SKILL.md", it)
+            }
             // Collect every file into a relativePath -> bytes map, then atomic-save.
             // Bytes, not text: a zip may carry icons/images that UTF-8 decoding would corrupt.
             val files = LinkedHashMap<String, ByteArray>()
@@ -399,7 +583,7 @@ class SkillsVM(
             val code = response.code
             // 未登录的 GitHub API 每小时仅 60 次，超限时给出明确提示而不是笼统的"读取失败"
             if ((code == 403 || code == 429) && response.header("X-RateLimit-Remaining") == "0") {
-                error("GitHub API rate limit reached — try again later")
+                error(context.getString(R.string.skills_page_import_error_github_rate_limit))
             }
             if (code != 200) return@use null
             val (bytes, truncated) = readBounded(response.body.byteStream(), MAX_DOWNLOAD_BYTES)

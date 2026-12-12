@@ -20,7 +20,7 @@ internal fun Settings.normalized(): Settings =
 private fun dropDeniedGeminiOAuthModels(models: List<Model>): List<Model> =
     models.distinctBy { model -> model.id }.filterNot { model -> model.modelId in DENIED_MODEL_IDS }
 
-// 补齐缺失的内置提供商/助手/TTS，内置提供商的描述信息始终以代码里的为准
+// 补齐缺失的内置提供商/助手/TTS，内置提供商和推荐提供商的描述信息始终以代码里的为准
 internal fun Settings.withBuiltInDefaults(): Settings {
     val deletedDefaultIds = deletedBuiltInProviderIds
     var providers = this.providers.ifEmpty {
@@ -64,13 +64,22 @@ internal fun Settings.withBuiltInDefaults(): Settings {
     }
     providers = providers.map { provider ->
         val defaultProvider = DEFAULT_PROVIDERS.find { it.id == provider.id }
-        if (defaultProvider != null) {
-            provider.copyProvider(
+        val recommendedProvider = RECOMMENDED_PROVIDERS.find { it.id == provider.id }
+        when {
+            defaultProvider != null -> provider.copyProvider(
                 builtIn = defaultProvider.builtIn,
                 description = defaultProvider.description,
                 shortDescription = defaultProvider.shortDescription,
             )
-        } else provider
+
+            // 描述不落盘，从推荐列表添加的提供商读盘后按 id 补回
+            recommendedProvider != null -> provider.copyProvider(
+                description = recommendedProvider.description,
+                shortDescription = recommendedProvider.shortDescription,
+            )
+
+            else -> provider
+        }
     }.toMutableList()
     var assistants = this.assistants.ifEmpty { DEFAULT_ASSISTANTS }.toMutableList()
     DEFAULT_ASSISTANTS.forEach { defaultAssistant ->
@@ -126,43 +135,16 @@ internal fun Settings.withoutInvalidReferences(): Settings {
     val asrProviders = settings.asrProviders.distinctBy { it.id }
     return settings.copy(
         providers = settings.providers.distinctBy { it.id }.map { provider ->
-            when (provider) {
-                is ProviderSetting.OpenAI -> provider.copy(
-                    models = provider.models.distinctBy { model -> model.id }
-                )
-
-                is ProviderSetting.Google -> provider.copy(
-                    models = provider.models.distinctBy { model -> model.id }
-                )
-
-                is ProviderSetting.Claude -> provider.copy(
-                    models = provider.models.distinctBy { model -> model.id }
-                )
-
-                is ProviderSetting.AICore -> provider.copy(
-                    models = provider.models.distinctBy { model -> model.id }
-                )
-
-                is ProviderSetting.LiteRtLocal -> provider.copy(
-                    models = provider.models.distinctBy { model -> model.id }
-                )
-
-                is ProviderSetting.LlamaCppLocal -> provider.copy(
-                    models = provider.models.distinctBy { model -> model.id }
-                )
-
-                is ProviderSetting.Codex -> provider.copy(
-                    models = provider.models.distinctBy { model -> model.id }
-                )
-
-                is ProviderSetting.Grok -> provider.copy(
-                    models = provider.models.distinctBy { model -> model.id }
-                )
-
-                is ProviderSetting.GeminiOAuth -> provider.copy(
-                    models = dropDeniedGeminiOAuthModels(provider.models)
-                )
-            }
+            // Апстрим 3.1.2 свернул ветку `when` из двенадцати провайдеров в полиморфный
+            // copyProvider(); форковый фильтр GeminiOAuth остаётся сверху, потому что
+            // DENIED_MODEL_IDS — форковое дело.
+            provider.copyProvider(
+                models = if (provider is ProviderSetting.GeminiOAuth) {
+                    dropDeniedGeminiOAuthModels(provider.models)
+                } else {
+                    provider.models.distinctBy { model -> model.id }
+                }
+            )
         },
         assistants = settings.assistants.distinctBy { it.id }.map { assistant ->
             assistant.copy(
@@ -189,7 +171,7 @@ internal fun Settings.withoutInvalidReferences(): Settings {
         selectedASRProviderId = settings.selectedASRProviderId
             ?.takeIf { id -> asrProviders.any { provider -> provider.id == id } }
             ?: asrProviders.firstOrNull()?.id,
-        favoriteModels = settings.favoriteModels.filter { it in validModelIds },
+        favoriteModels = settings.favoriteModels.filter { it in validModelIds }.distinct(),
         modeInjections = settings.modeInjections.distinctBy { it.id },
         lorebooks = settings.lorebooks.distinctBy { it.id },
         quickMessages = settings.quickMessages.distinctBy { it.id },

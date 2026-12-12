@@ -23,6 +23,7 @@ import me.rerere.rikkahub.data.db.dao.ScheduledJobRunDao
 import me.rerere.rikkahub.data.db.dao.SshHostDao
 import me.rerere.rikkahub.data.db.dao.TelegramChatDao
 import me.rerere.rikkahub.data.db.dao.TranslationHistoryDAO
+import me.rerere.rikkahub.data.db.dao.UsageRecordDAO
 import me.rerere.rikkahub.data.db.dao.WorkspaceDAO
 import me.rerere.rikkahub.data.db.entity.ConversationCompactionEntity
 import me.rerere.rikkahub.data.db.entity.ConversationEntity
@@ -41,6 +42,7 @@ import me.rerere.rikkahub.data.db.entity.ScheduledJobRunEntity
 import me.rerere.rikkahub.data.db.entity.SshHostEntity
 import me.rerere.rikkahub.data.db.entity.TelegramChatEntity
 import me.rerere.rikkahub.data.db.entity.TranslationHistoryEntity
+import me.rerere.rikkahub.data.db.entity.UsageRecordEntity
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
 import me.rerere.rikkahub.data.db.migrations.Migration_16_17
 import me.rerere.rikkahub.data.db.migrations.Migration_20_21
@@ -77,8 +79,9 @@ import me.rerere.rikkahub.workflow.db.WorkflowRunEntity
         AgentRun::class,
         WorkspaceEntity::class,
         FolderEntity::class,
+        UsageRecordEntity::class,
     ],
-    version = 31,
+    version = 33,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -124,6 +127,16 @@ import me.rerere.rikkahub.workflow.db.WorkflowRunEntity
         // hand-written because it has to be idempotent: restored upstream backups arrive already
         // carrying the upstream half of the schema, and fork databases may have skipped steps
         // during the 26…30 overlap (see the migration's own doc comment).
+        // v32: upstream 3.1.2's own 30 -> 31 step (usage_record usage ledger + backfill from the
+        // assistant messages that already carry usage). The fork had already spent 31 on the
+        // consolidation above, so the whole upstream tail shifts by one: their 30 -> 31 lands
+        // here as Migration_31_32, their 31 -> 32 lands on v33. Both are hand-written and
+        // idempotent, registered in AppDatabaseFactory, for the same reason as Migration_30_31:
+        // a restored upstream backup may arrive with either step already applied.
+        // v33: upstream 3.1.2's workspaces.type / workspaces.ssh_config (SSH workspaces). It is
+        // their AutoMigration(31 -> 32) turned into a checked ADD COLUMN: issue #105 showed that
+        // an unconditional ADD COLUMN kills the app on every launch when the column is already
+        // there. Fork tables are untouched by both steps above.
     ]
 )
 @TypeConverters(TokenUsageConverter::class)
@@ -161,6 +174,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun workflowRunDao(): WorkflowRunDao
 
     abstract fun agentRunDao(): AgentRunDao
+
+    abstract fun usageRecordDao(): UsageRecordDAO
 
     abstract fun workspaceDao(): WorkspaceDAO
 

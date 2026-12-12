@@ -132,6 +132,8 @@ object CherryStudioProviderImporter {
             is ProviderSetting.Codex -> "codex|${provider.id}"
             is ProviderSetting.Grok -> "grok|${provider.id}"
             is ProviderSetting.GeminiOAuth -> "gemini_oauth|${provider.id}"
+            // 账号型提供商不会从外部导入，只按 id 区分
+            is ProviderSetting.Account -> "account|${provider.id}"
         }
     }
 }

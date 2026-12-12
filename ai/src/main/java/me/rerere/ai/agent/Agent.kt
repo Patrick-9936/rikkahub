@@ -59,6 +59,14 @@ interface AgentHooks {
     suspend fun shouldContinue(steps: Int): Boolean = true
 
     /**
+     * 请求模型之前、[prepareStep] 之前调用，返回要追加到本轮助手消息末尾的 part，通常是 [UIMessagePart.Notice]。
+     *
+     * 只在轮到模型回复时调用：新的一轮开始时，一批工具执行完之后，或消息以通知结尾时；续写已有的回复时不调用，
+     * 否则追加的内容会变成新的一轮。返回的 part 会立即写回消息，调用方取出后应当不再重复返回。
+     */
+    suspend fun pendingParts(): List<UIMessagePart> = emptyList()
+
+    /**
      * 执行每个工具之前调用，返回的 part 写回消息（会发出 [AgentEvent.MessageUpdated]）并交给执行分支。
      *
      * 可以在这里把工具改成 [ToolApprovalState.Denied]（执行分支随即产出拒绝信封，不会调用工具本身），

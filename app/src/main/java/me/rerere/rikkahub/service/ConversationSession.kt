@@ -35,7 +35,7 @@ class ConversationSession(
     private val metadataMutex = Mutex()
     @Volatile
     private var initialized = false
-    val messageQueue = MessageQueue()
+    val inbox = ConversationInbox()
 
     // 页面切换和 SSE 重连只加载一次；活跃 session 的内存状态始终优先。
     suspend fun initialize(load: suspend () -> Conversation) {
@@ -114,14 +114,27 @@ class ConversationSession(
     // 处理状态（如 OCR 识别中）
     val processingStatus = MutableStateFlow<String?>(null)
 
+    // 最近一轮正在写的助手消息，这一轮还没有输出时为空。重新生成较早的消息时它不在会话末尾，
+    // 生成期间那个节点还可能被切到别的分支，只能按 id 找
+    val replyMessageId = MutableStateFlow<Uuid?>(null)
+
+    // 最近一次生成任务开始的时间，用来认出这一轮报的错。在任务启动前同步记下，任务里报的错不会早于它
+    val generationStartedAt = MutableStateFlow<Long?>(null)
+
     // 生成任务（内聚在 session 中）
     private val _generationJob = MutableStateFlow<Job?>(null)
     private val activeJobs = mutableSetOf<Job>()
     val generationJob: StateFlow<Job?> = _generationJob.asStateFlow()
     val isGenerating: Boolean get() = _generationJob.value?.isActive == true
+
+    // 压缩中不自动开始新的一轮，否则摘要返回时发现正在生成，这次压缩就作废了
+    @Volatile
+    var isCompressing = false
+        internal set
+
     val isInUse: Boolean
         get() = refCount.get() > 0 || _generationJob.value != null ||
-                messageQueue.state.value.messages.isNotEmpty()
+            inbox.state.value.items.isNotEmpty()
 
     // 空闲检查任务
     private var idleCheckJob: Job? = null
@@ -137,6 +150,7 @@ class ConversationSession(
     @Synchronized
     fun setJob(job: Job?, cancelPrevious: Boolean = true) {
         val previous = _generationJob.value
+        if (job != null) generationStartedAt.value = System.currentTimeMillis()
         _generationJob.value = job
         if (cancelPrevious) previous?.cancel()
         if (job != null) activeJobs.add(job)

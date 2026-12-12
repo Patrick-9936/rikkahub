@@ -47,7 +47,11 @@ object SettingsJsonMigrator {
                 if (extractedQuickMessages.isNotEmpty()) {
                     val existing = root["quickMessages"]
                     val existingArray = existing?.let {
-                        runCatching { JsonInstant.parseToJsonElement(JsonInstant.encodeToString(it)) as? JsonArray }.getOrNull()
+                        runCatching {
+                            JsonInstant.parseToJsonElement(
+                                JsonInstant.encodeToString(it)
+                            ) as? JsonArray
+                        }.getOrNull()
                     } ?: JsonArray(emptyList())
                     val existingIds = existingArray.mapNotNull {
                         (it as? JsonObject)?.get("id")?.toString()?.trim('"')
@@ -73,6 +77,11 @@ object SettingsJsonMigrator {
             // default and must remain unset so it can adapt to the active model.
             if (root["contextCompactionTargetTokensK"]?.toString() == "2") {
                 root["contextCompactionTargetTokensK"] = JsonNull
+            }
+
+            // V5 (апстрим 3.1.2): 提供商的余额查询 balanceOption 改成自定义额度查询 quotaQuery
+            (root["providers"] as? JsonArray)?.let { providers ->
+                root["providers"] = JsonArray(providers.map(::migrateProviderQuotaQuery))
             }
 
             JsonInstant.encodeToString(JsonObject(root))

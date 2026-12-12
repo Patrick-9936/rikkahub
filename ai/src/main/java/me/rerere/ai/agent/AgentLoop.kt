@@ -94,10 +94,12 @@ internal class AgentLoop(
     }
 
     private suspend fun generateStep() {
+        appendPendingParts()
         val current = message
         val step = hooks.prepareStep(if (current == null) history else history + current)
         val params = step.params.copy(tools = request.tools)
-        val base = current ?: UIMessage(
+        // 只带着追加内容创建的消息还没有模型 id
+        val base = current?.let { it.copy(modelId = it.modelId ?: params.model.id) } ?: UIMessage(
             role = MessageRole.ASSISTANT,
             parts = emptyList(),
             modelId = params.model.id,
@@ -108,6 +110,16 @@ internal class AgentLoop(
             generate(step.messages, params, base)
         }
         update(hooks.finishStep(generated, newPartsFrom = base.parts.size).copy(finishedAt = now()))
+    }
+
+    // 续写普通回复时最后一个 part 不是执行完的工具或通知，这时追加会把续写变成新的一轮
+    private suspend fun appendPendingParts() {
+        val current = message
+        if (current != null && !current.parts.lastOrNull().isModelsTurn()) return
+        val parts = hooks.pendingParts()
+        if (parts.isEmpty()) return
+        val base = current ?: UIMessage(role = MessageRole.ASSISTANT, parts = emptyList())
+        update(base.copy(parts = base.parts + parts))
     }
 
     private suspend fun stream(
@@ -176,33 +188,27 @@ internal class AgentLoop(
             // 因此能在副作用发生之前落到调用方手里，执行结果随后覆盖同一条 part 的 output。
             val prepared = hooks.beforeToolExecute(tool)
             if (prepared != tool) {
-                val current = checkNotNull(message)
-                update(
-                    current.copy(
-                        parts = current.parts.map { part ->
-                            if (part is UIMessagePart.Tool && part.toolCallId == prepared.toolCallId) {
-                                prepared
-                            } else {
-                                part
-                            }
-                        }
-                    )
-                )
+                updateTool(prepared.toolCallId) { prepared }
             }
+            // 只给真正运行的工具计时；开始时先写一次，界面才能在执行中实时显示耗时
+            val runs = prepared.approvalState == ToolApprovalState.Auto || prepared.approvalState == ToolApprovalState.Approved
+            if (runs) updateTool(prepared.toolCallId) { it.copy(startedAt = Clock.System.now(), finishedAt = null) }
             val output = execute(prepared)
-            val current = checkNotNull(message)
-            update(
-                current.copy(
-                    parts = current.parts.map { part ->
-                        if (part is UIMessagePart.Tool && part.toolCallId == tool.toolCallId) {
-                            part.copy(output = output)
-                        } else {
-                            part
-                        }
-                    }
-                )
-            )
+            updateTool(prepared.toolCallId) {
+                it.copy(output = output, finishedAt = if (runs) Clock.System.now() else it.finishedAt)
+            }
         }
+    }
+
+    private suspend fun updateTool(toolCallId: String, transform: (UIMessagePart.Tool) -> UIMessagePart.Tool) {
+        val current = checkNotNull(message)
+        update(
+            current.copy(
+                parts = current.parts.map { part ->
+                    if (part is UIMessagePart.Tool && part.toolCallId == toolCallId) transform(part) else part
+                }
+            )
+        )
     }
 
     private suspend fun execute(tool: UIMessagePart.Tool): List<UIMessagePart> =
@@ -265,6 +271,9 @@ internal class AgentLoop(
     }
 }
 
+private fun UIMessagePart?.isModelsTurn() =
+    (this is UIMessagePart.Tool && isExecuted) || this is UIMessagePart.Notice
+
 private fun errorOutput(error: String): List<UIMessagePart> =
     listOf(UIMessagePart.Text(buildJsonObject { put("error", error) }.toString()))
 
@@ -287,8 +296,9 @@ private fun errorEnvelope(
 private fun UIMessage.withStepStats(stepBase: UIMessage, stepTime: Duration): UIMessage = copy(
     usage = stepBase.usage.sum(usage),
     generationTimeMs = (stepBase.generationTimeMs ?: 0L) + stepTime.inWholeMilliseconds,
-    // 上下文占用只看最后一次请求，usage 是多步累计值
-    contextTokens = usage?.let { it.promptTokens + it.completionTokens } ?: stepBase.contextTokens,
+    // 上下文占用只看最后一次请求，usage 是多步累计值；本步没返回 usage 时沿用之前步骤的
+    lastUsage = usage ?: stepBase.lastUsage,
+    stepCount = (stepBase.stepCount ?: 0) + 1,
 )
 
 private fun now() = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())

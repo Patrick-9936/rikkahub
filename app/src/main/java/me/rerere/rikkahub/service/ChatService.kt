@@ -427,6 +427,7 @@ class ChatService(
     private val toolApprovalPreferences: me.rerere.rikkahub.data.preferences.ToolApprovalPreferences,
     private val workspaceRepository: WorkspaceRepository,
     private val folderRepository: FolderRepository,
+    private val backgroundShellManager: BackgroundShellManager,
 ) {
     // workspace 系统提示注入 (依赖 workspaceRepository, 故在类内构造)
     private val workspaceReminderTransformer = WorkspaceReminderTransformer(workspaceRepository)
@@ -592,13 +593,13 @@ class ChatService(
                 onIdle = { removeSession(it) },
                 onGenerationFinished = { id, cause ->
                     val session = sessions[id]
-                    if (cause != null) session?.messageQueue?.pause()
+                    if (cause != null) session?.inbox?.pause()
                     if (session?.state?.value?.currentMessages?.any { message ->
                             message.parts.any { it is UIMessagePart.Tool && it.isPending }
                         } == true) {
-                        session.messageQueue.failReplyWaiters(context.getString(R.string.chat_page_voice_tool_approval))
+                        session.inbox.failReplyWaiters(context.getString(R.string.chat_page_voice_tool_approval))
                     }
-                    appScope.launch { dispatchNextQueuedMessage(id) }
+                    appScope.launch { dispatchInbox(id) }
                 },
             ).also {
                 _sessionsVersion.value++
@@ -764,25 +765,32 @@ class ChatService(
 
     // ---- 发送消息 ----
 
-    fun getMessageQueueFlow(conversationId: Uuid): StateFlow<MessageQueueState> =
-        getOrCreateSession(conversationId).messageQueue.state
+    fun getInboxFlow(conversationId: Uuid): StateFlow<InboxState> =
+        getOrCreateSession(conversationId).inbox.state
 
-    fun removeQueuedMessage(conversationId: Uuid, messageId: Uuid) {
-        sessions[conversationId]?.messageQueue?.remove(messageId)?.let(::cleanupQueuedAttachments)
-        dispatchNextQueuedMessage(conversationId)
+    fun getReplyMessageIdFlow(conversationId: Uuid): StateFlow<Uuid?> =
+        getOrCreateSession(conversationId).replyMessageId
+
+    fun getGenerationStartedAtFlow(conversationId: Uuid): StateFlow<Long?> =
+        getOrCreateSession(conversationId).generationStartedAt
+
+    fun removeInboxItem(conversationId: Uuid, messageId: Uuid) {
+        (sessions[conversationId]?.inbox?.remove(messageId) as? QueuedMessage)
+            ?.let(::cleanupQueuedAttachments)
+        dispatchInbox(conversationId)
     }
 
     fun beginEditQueuedMessage(conversationId: Uuid, messageId: Uuid): QueuedMessage? =
-        sessions[conversationId]?.messageQueue?.beginEdit(messageId)
+        sessions[conversationId]?.inbox?.beginEdit(messageId)
 
     fun finishEditQueuedMessage(
         conversationId: Uuid,
         messageId: Uuid,
         parts: List<UIMessagePart>? = null
     ) {
-        sessions[conversationId]?.messageQueue?.finishEdit(messageId, parts)
+        sessions[conversationId]?.inbox?.finishEdit(messageId, parts)
             ?.let(::cleanupQueuedAttachments)
-        dispatchNextQueuedMessage(conversationId)
+        dispatchInbox(conversationId)
     }
 
     private fun cleanupQueuedAttachments(previous: QueuedMessage) {
@@ -799,7 +807,7 @@ class ChatService(
                     previous = previous,
                     conversations = currentSessions.map { it.state.value },
                     pendingMessages = currentSessions.flatMap {
-                        it.messageQueue.state.value.messages + listOfNotNull(it.submittingMessage)
+                        it.inbox.state.value.messages + listOfNotNull(it.submittingMessage)
                     },
                 ) - persistedReferences
                 if (unusedFiles.isNotEmpty()) {
@@ -813,18 +821,19 @@ class ChatService(
         }
     }
 
-    fun resumeMessageQueue(conversationId: Uuid) {
-        sessions[conversationId]?.messageQueue?.resume()
-        dispatchNextQueuedMessage(conversationId)
+    fun resumeInbox(conversationId: Uuid) {
+        sessions[conversationId]?.inbox?.resume()
+        dispatchInbox(conversationId)
     }
 
     fun sendMessage(conversationId: Uuid, content: List<UIMessagePart>, answer: Boolean = true) {
         if (content.isEmptyInputMessage()) return
         val session = getOrCreateSession(conversationId)
         synchronized(session) {
-            if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-            session.messageQueue.enqueue(content, answer)
-            dispatchNextQueuedMessage(conversationId)
+            // 没有排队的用户输入时，新消息就是用户要继续的意思；等待中的通知跟着这一轮发出
+            if (session.inbox.state.value.messages.isEmpty()) session.inbox.resume()
+            session.inbox.enqueue(content, answer)
+            dispatchInbox(conversationId)
         }
     }
 
@@ -834,29 +843,37 @@ class ChatService(
         val reply = CompletableDeferred<String?>()
         synchronized(session) {
             check(text.isNotBlank()) { context.getString(R.string.chat_page_voice_empty) }
-            check(!session.messageQueue.state.value.paused || session.messageQueue.state.value.messages.isEmpty()) {
+            check(!session.inbox.state.value.paused || session.inbox.state.value.messages.isEmpty()) {
                 context.getString(R.string.chat_page_voice_resume_queue)
             }
             check(session.state.value.currentMessages.none { message ->
                 message.parts.any { it is UIMessagePart.Tool && it.isPending }
             }) { context.getString(R.string.chat_page_voice_tools_before_resume) }
-            if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-            session.messageQueue.enqueue(listOf(UIMessagePart.Text(text)), reply = reply)
-            dispatchNextQueuedMessage(conversationId)
+            if (session.inbox.state.value.messages.isEmpty()) session.inbox.resume()
+            session.inbox.enqueue(listOf(UIMessagePart.Text(text)), reply = reply)
+            dispatchInbox(conversationId)
         }
         return reply
     }
 
-    private fun dispatchNextQueuedMessage(conversationId: Uuid): Job? {
+    private fun dispatchInbox(conversationId: Uuid): Job? {
         val session = sessions[conversationId] ?: return null
         synchronized(session) {
             // A pending tool approval is still part of the current turn.
             if (session.getJob() != null || session.state.value.currentMessages.any { message ->
                     message.parts.any { it is UIMessagePart.Tool && it.isPending }
                 }) return null
-            val next = session.messageQueue.takeNext() ?: return null
-            session.submittingMessage = next
-            return sendQueuedMessage(session, next)
+            val next = session.inbox.takeNext() ?: return null
+            val queued = when (next) {
+                is InboxTurn.Message -> next.message
+                // Форк не публикует runtime-уведомления; чтобы не застрять в очереди — сбрасываем
+                InboxTurn.Notices -> {
+                    session.inbox.takeNotices()
+                    return null
+                }
+            }
+            session.submittingMessage = queued
+            return sendQueuedMessage(session, queued)
         }
     }
 
@@ -911,7 +928,7 @@ class ChatService(
 
                 queued.reply?.completeWith(runCatching {
                     val messages = session.state.value.currentMessages
-                    check(!session.messageQueue.state.value.paused) { context.getString(R.string.chat_page_voice_generation_failed) }
+                    check(!session.inbox.state.value.paused) { context.getString(R.string.chat_page_voice_generation_failed) }
                     check(messages.none { message -> message.parts.any { it is UIMessagePart.Tool && it.isPending } }) {
                         context.getString(R.string.chat_page_voice_tool_approval)
                     }
@@ -926,7 +943,7 @@ class ChatService(
                 queued.reply?.completeExceptionally(e)
                 e.printStackTrace()
                 if (e is CancellationException) throw e
-                session.messageQueue.pause()
+                session.inbox.pause()
                 addError(e, conversationId, title = context.getString(R.string.error_title_send_message))
             }
         }
@@ -1133,7 +1150,7 @@ class ChatService(
                 _generationDoneFlow.emit(conversationId)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                session.messageQueue.pause()
+                session.inbox.pause()
                 addError(e, conversationId, title = context.getString(R.string.error_title_regenerate_message))
             } finally {
                 releaseForegroundWork()
@@ -1252,7 +1269,7 @@ class ChatService(
                 _generationDoneFlow.emit(conversationId)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                session.messageQueue.pause()
+                session.inbox.pause()
                 addError(e, conversationId, title = context.getString(R.string.error_title_tool_approval))
             } finally {
                 releaseForegroundWork()
@@ -1564,7 +1581,7 @@ class ChatService(
             try {
                 chatToolFactory.validateMcpServerNames(assistant)
             } catch (error: InvalidMcpServerNamesException) {
-                sessions[conversationId]?.messageQueue?.pause()
+                sessions[conversationId]?.inbox?.pause()
                 addError(
                     error = IllegalStateException(
                         context.getString(
@@ -1970,7 +1987,7 @@ class ChatService(
 
         generationResult.onFailure {
             if (it is CancellationException) throw it
-            sessions[conversationId]?.messageQueue?.pause()
+            sessions[conversationId]?.inbox?.pause()
 
             // 取消 Live Update 通知
             cancelLiveUpdateNotification(conversationId)
@@ -3063,7 +3080,7 @@ class ChatService(
 
     private fun checkFilesDelete(newConversation: Conversation, oldConversation: Conversation) {
         val session = sessions[newConversation.id]
-        val queuedFiles = (session?.messageQueue?.state?.value?.messages.orEmpty() +
+        val queuedFiles = (session?.inbox?.state?.value?.messages.orEmpty() +
                 listOfNotNull(session?.submittingMessage))
             .flatMap { it.parts }.localFileUrls().map { it.toUri() }
         val newFiles = newConversation.files + queuedFiles
@@ -3276,7 +3293,7 @@ class ChatService(
 
         // 删除消息或切换分支也可能解除工具审批阻塞，保存成功后重新检查队列。
         // 调度器仍会检查当前生成任务、待审批工具、暂停状态及编辑占位。
-        dispatchNextQueuedMessage(conversationId)
+        dispatchInbox(conversationId)
         return true
     }
 
@@ -3558,7 +3575,7 @@ class ChatService(
         // message queue so nothing auto-dispatches into the conversation we're stopping.
         val session = getOrCreateSession(conversationId)
         val jobs = synchronized(session) {
-            session.messageQueue.pause()
+            session.inbox.pause()
             session.cancelJobs()
         }
         jobs.forEach { it.join() }

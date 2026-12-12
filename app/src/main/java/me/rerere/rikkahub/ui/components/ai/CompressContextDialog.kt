@@ -23,8 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Deferred
 import me.rerere.rikkahub.R
@@ -119,6 +119,12 @@ fun CompressContextDialog(
                         onValueChange = { keepRecentMessages = it },
                         label = stringResource(R.string.chat_page_compress_keep_recent),
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                    // 保留的消息不参与压缩、原样留在摘要之后；填 0 压缩全部，最能命中提示词缓存
+                    Text(
+                        text = stringResource(R.string.chat_page_compress_keep_recent_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     // Additional context input

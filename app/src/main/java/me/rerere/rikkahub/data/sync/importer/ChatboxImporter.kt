@@ -671,6 +671,8 @@ object ChatboxImporter {
         is ProviderSetting.OpenAI -> "openai|${provider.baseUrl.trimEnd('/')}|${provider.apiKey}"
         is ProviderSetting.Google -> "google|${provider.baseUrl.trimEnd('/')}|${provider.apiKey}"
         is ProviderSetting.Claude -> "claude|${provider.baseUrl.trimEnd('/')}|${provider.apiKey}"
+        // 账号型提供商不会从外部导入，只按 id 区分
+        is ProviderSetting.Account -> "account|${provider.id}"
         // Fork-only provider types carry no shared base-url/key pair to dedupe on, so their
         // identity is the provider itself.
         else -> "${provider::class.simpleName?.lowercase()}|${provider.id}"
@@ -686,6 +688,7 @@ object ChatboxImporter {
         is ProviderSetting.Codex -> "codex"
         is ProviderSetting.Grok -> "grok"
         is ProviderSetting.GeminiOAuth -> "gemini_oauth"
+        is ProviderSetting.ChatGPT -> "chatgpt"
     }
 
     private fun String.toMessageRole(): MessageRole? = when (this) {

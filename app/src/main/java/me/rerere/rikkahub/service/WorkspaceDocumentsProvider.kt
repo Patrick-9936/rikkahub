@@ -10,7 +10,12 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import android.util.Log
 import android.webkit.MimeTypeMap
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.db.dao.WorkspaceDAO
 import me.rerere.rikkahub.data.db.entity.WorkspaceEntity
@@ -18,6 +23,7 @@ import me.rerere.workspace.WorkspaceManager
 import org.koin.core.context.GlobalContext
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 通过 Storage Access Framework 将 workspace 的 files 目录暴露给系统文件管理器。
@@ -40,7 +46,50 @@ class WorkspaceDocumentsProvider : DocumentsProvider() {
 
     private fun dao(): WorkspaceDAO = GlobalContext.get().get()
 
-    private fun allWorkspaces(): List<WorkspaceEntity> = runBlocking { dao().getAll() }
+    /**
+     * SAF 查询线程不能为一次 DAO 读取阻塞，所以工作区列表由 workspaces 表的 Flow 在后台维护，
+     * queryChildDocuments / queryDocument / openDocument 只读这个快照。首次查询时 Flow 可能
+     * 还没发出第一个值（冷启动时 provider 早于 Application.onCreate 创建，Koin 还没起来），
+     * 这一次返回空列表；快照就绪后 notifyChange 让文件管理器重新查询。
+     */
+    @Volatile
+    private var workspaces: List<WorkspaceEntity> = emptyList()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val observing = AtomicBoolean(false)
+
+    // 文件不在本机的工作区 (如远程) 暂不通过系统文件选择器暴露
+    private fun allWorkspaces(): List<WorkspaceEntity> {
+        observeWorkspaces()
+        return workspaces
+    }
+
+    private fun observeWorkspaces() {
+        if (!observing.compareAndSet(false, true)) return
+        scope.launch {
+            // provider 在 Application.onCreate 之前就会被创建, 第一次 SAF 查询可能赶在
+            // Koin/数据库就绪之前: 短暂重试, 不要把这次启动信号直接丢掉。
+            repeat(OBSERVE_ATTEMPTS) { attempt ->
+                try {
+                    dao().listFlow().collect { rows ->
+                        val local = rows.filter { it.capabilities().localFiles }
+                        if (local != workspaces) {
+                            workspaces = local
+                            notifyChange(ROOT_DOC_ID)
+                        }
+                    }
+                    return@launch
+                } catch (e: Exception) {
+                    if (attempt == OBSERVE_ATTEMPTS - 1) {
+                        observing.set(false)
+                        Log.w(TAG, "workspace snapshot observer stopped", e)
+                    } else {
+                        delay(OBSERVE_RETRY_MS)
+                    }
+                }
+            }
+        }
+    }
 
     private fun workspaceName(root: String): String =
         allWorkspaces().firstOrNull { it.root == root }?.name ?: root
@@ -413,6 +462,10 @@ class WorkspaceDocumentsProvider : DocumentsProvider() {
         private const val ROOT_ID = "rikkahub_workspaces"
         private const val ROOT_DOC_ID = "root"
         private const val DOC_PREFIX = "ws/"
+
+        /** 启动早期重试 workspaces 观察者的间隔与次数 (总窗口约 5 秒) */
+        private const val OBSERVE_RETRY_MS = 250L
+        private const val OBSERVE_ATTEMPTS = 20
 
         private val DEFAULT_ROOT_PROJECTION = arrayOf(
             Root.COLUMN_ROOT_ID,

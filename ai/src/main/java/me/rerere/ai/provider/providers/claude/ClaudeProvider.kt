@@ -9,8 +9,8 @@ import kotlinx.coroutines.channels.onFailure
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -40,20 +40,22 @@ import me.rerere.ai.provider.ImageGenerationParams
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.Provider
+import me.rerere.ai.provider.ProviderQuota
 import me.rerere.ai.provider.ProviderSetting
-import me.rerere.ai.provider.TextGenerationResult
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.provider.TextGenerationResult
 import me.rerere.ai.provider.providers.PartGroup
 import me.rerere.ai.provider.providers.groupPartsByToolBoundary
+import me.rerere.ai.provider.runQuotaQuery
 import me.rerere.ai.provider.stream.SseEvent
-import me.rerere.ai.ui.ImageGenerationItem
-import me.rerere.ai.ui.StreamChunk
-import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.ClaudeReasoningMetadata
+import me.rerere.ai.ui.ImageGenerationItem
 import me.rerere.ai.ui.ServerToolMetadata
 import me.rerere.ai.ui.ServerToolProtocol
 import me.rerere.ai.ui.ServerToolStatus
+import me.rerere.ai.ui.StreamChunk
 import me.rerere.ai.ui.StreamChunkHandler
+import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
 import me.rerere.ai.ui.handleTextGenerationResult
 import me.rerere.ai.ui.metadataAs
@@ -72,6 +74,7 @@ import me.rerere.ai.util.stringSafe
 import me.rerere.common.android.Logging
 import me.rerere.common.http.await
 import me.rerere.common.http.jsonPrimitiveOrNull
+import me.rerere.common.http.sse.newEventSource
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -79,7 +82,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
-import okhttp3.sse.EventSources
 import kotlin.time.Clock
 
 private const val TAG = "ClaudeProvider"
@@ -256,6 +258,11 @@ private val MINIMAX_FALLBACK_MODELS = listOf(
 
 class ClaudeProvider(private val client: OkHttpClient, context: Context? = null) : Provider<ProviderSetting.Claude> {
     private val keyRoulette = if (context != null) KeyRoulette.lru(context) else KeyRoulette.default()
+
+    override suspend fun getQuota(providerSetting: ProviderSetting.Claude): ProviderQuota? =
+        client.runQuotaQuery(providerSetting) {
+            keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
+        }
 
     override suspend fun listModels(providerSetting: ProviderSetting.Claude): List<Model> =
         withContext(Dispatchers.IO) {
@@ -462,8 +469,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
             }
         }
 
-        val eventSource = EventSources.createFactory(client)
-            .newEventSource(request, listener)
+        val eventSource = client.newEventSource(request, listener)
 
         awaitClose {
             Log.d(TAG, "Closing eventSource")
@@ -491,10 +497,12 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
                 put("cache_control", cacheControlEphemeral(providerSetting.promptCacheTtl))
             }
 
-            if (params.temperature != null && !params.reasoningLevel.isEnabled) put(
-                "temperature",
-                params.temperature
-            )
+            if (params.temperature != null && !params.reasoningLevel.isEnabled) {
+                put(
+                    "temperature",
+                    params.temperature
+                )
+            }
             if (params.topP != null) put("top_p", params.topP)
 
             put("stream", stream)
@@ -565,7 +573,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
                         })
                         BuiltInTools.UrlContext,
                         BuiltInTools.ImageGeneration,
-                            -> Unit
+                        -> Unit
                     }
                 }
             }
@@ -627,13 +635,17 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
                     it.jsonObject["type"]?.jsonPrimitive?.contentOrNull == "tool_result"
                 } == true
                 if (!isToolResult) index else null
-            } else null
+            } else {
+                null
+            }
         }
 
         // 取倒数第二条
         val targetIndex = if (realUserIndices.size >= 2) {
             realUserIndices[realUserIndices.size - 2]
-        } else return messages
+        } else {
+            return messages
+        }
 
         // 在目标 message 的最后一个 content block 上添加 cache_control
         return JsonArray(messages.mapIndexed { index, msg ->
@@ -645,10 +657,14 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
                         JsonObject(
                             block.jsonObject + mapOf("cache_control" to cacheControlEphemeral(promptCacheTtl))
                         )
-                    } else block
+                    } else {
+                        block
+                    }
                 })
                 JsonObject(obj + mapOf("content" to newContent))
-            } else msg
+            } else {
+                msg
+            }
         })
     }
 
@@ -754,11 +770,11 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
             add(rawCall?.let {
                 if (input == null) it else JsonObject(it + mapOf("input" to input))
             } ?: buildJsonObject {
-                    put("type", "server_tool_use")
-                    put("id", toolCallId)
-                    put("name", toolName)
-                    input?.let { put("input", it) }
-                })
+                put("type", "server_tool_use")
+                put("id", toolCallId)
+                put("name", toolName)
+                input?.let { put("input", it) }
+            })
             val rawResult = metadata?.result.takeIf { protocol == ServerToolProtocol.ANTHROPIC_MESSAGES }
             if (isFinished && (output != null || rawResult != null)) {
                 add(rawResult ?: buildJsonObject {

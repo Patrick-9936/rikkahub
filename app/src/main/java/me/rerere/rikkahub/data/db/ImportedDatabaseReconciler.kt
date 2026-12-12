@@ -61,7 +61,7 @@ object ImportedDatabaseReconciler {
      * newer *shared* conversation columns were added) or this reconciliation will silently stop
      * matching. `internal` so a JVM test can assert these stay in sync with the schema export.
      */
-    internal const val EXPECTED_VERSION = 31
+    internal const val EXPECTED_VERSION = 33
     internal const val EXPECTED_IDENTITY_HASH = "61a9c9769b0c9f68743007339a58e420"
 
     /**
@@ -188,6 +188,15 @@ object ImportedDatabaseReconciler {
                             !hasColumn(db, "workspaces", "shell_compatibility_mode")
                         ) {
                             db.execSQL(SHELL_COMPATIBILITY_MODE_DDL)
+                        }
+                        // upstream 32 -> 33: SSH-воркспейсы (тип бэкенда и его конфиг)
+                        if (tableExists(db, "workspaces")) {
+                            if (!hasColumn(db, "workspaces", "type")) {
+                                db.execSQL("ALTER TABLE `workspaces` ADD COLUMN `type` TEXT NOT NULL DEFAULT 'LOCAL'")
+                            }
+                            if (!hasColumn(db, "workspaces", "ssh_config")) {
+                                db.execSQL("ALTER TABLE `workspaces` ADD COLUMN `ssh_config` TEXT")
+                            }
                         }
                         // No migration should run: the file is either already stamped at the
                         // fork's version, or it is an upstream file whose shared schema already
