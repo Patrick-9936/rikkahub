@@ -137,6 +137,7 @@
 -keep class org.scilab.forge.jlatexmath.NewCommandMacro {
     <init>();
     java.lang.String executeMacro(org.scilab.forge.jlatexmath.TeXParser, java.lang.String[]);
+}
 -keep class org.scilab.forge.jlatexmath.cyrillic.CyrillicRegistration { <init>(); }
 -keep class org.scilab.forge.jlatexmath.greek.GreekRegistration { <init>(); }
 # JSch loads its cipher, key exchange and compression implementations by class name from its config.
