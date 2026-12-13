@@ -17,8 +17,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
 import me.rerere.rikkahub.ui.components.glass.glassDropShadow
-import me.rerere.rikkahub.ui.theme.LocalAppearance
+import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
 import me.rerere.rikkahub.ui.theme.LocalLiquidGlassBackdrop
 
 // 顶部栏按钮的浮动胶囊容器，背景效果与底部输入框保持一致；
@@ -32,9 +33,12 @@ fun ChatTopBarCapsule(
     content: @Composable RowScope.() -> Unit,
 ) {
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    val glassLevel = LocalAppearance.current.glassLevel
+    // 胶囊属于 BAR：scope 只开卡片时它不该有玻璃，scope = OFF 时连投影都要消失
+    val glassLevel = rememberGlassPolicy().levelFor(GlassTarget.BAR)
     val backgroundAlpha by animateFloatAsState(
         targetValue = if (showBackground) 1f else 0f,
+        // 顶栏胶囊的淡入淡出也在动画方案里：0% 时瞬时出现
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "ChatTopBarCapsuleBackground",
     )
     Box(modifier = modifier, contentAlignment = Alignment.Center) {

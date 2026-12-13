@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.delay
 import me.rerere.rikkahub.data.datastore.HapticsLevel
 import me.rerere.rikkahub.ui.theme.LocalHapticsLevel
 import me.rerere.rikkahub.ui.theme.LocalMotionScale
@@ -45,6 +46,38 @@ enum class HapticKind(val weight: HapticWeight) {
 }
 
 /**
+ * 震感的两种「物理」档位，和 [HapticKind] 一一对应。
+ *
+ * 抽成独立枚举是为了让映射能被 JVM 单测覆盖：[HapticFeedbackType] 的伴生对象要碰
+ * android.view 的常量表，单测里加载不了，而「哪个动作发哪一档」正是要断言的映射本身。
+ */
+enum class HapticPattern {
+    /** 短促的一点，像键盘按键 */
+    Tick,
+
+    /** 一记长按，最有存在感 */
+    Thud,
+}
+
+/**
+ * 交互类型 → 震感。列表行和开关是轻点，有后果的动作是长按。
+ *
+ * 这里刻意只用 `KeyboardTap` 和 `LongPress` 两种系统常量：
+ * 之前 `Toggle` 走 `SegmentTick`、`Gesture` 走 `GestureThresholdActivate`，这两个
+ * 常量在 Android 14 以下根本没有，`performHapticFeedback` 拿到一个未知常量直接返回
+ * false——设置页那几个开关和分段按钮在旧机器上就是「怎么点都不震」。
+ */
+internal fun HapticKind.pattern(): HapticPattern = when (this) {
+    HapticKind.Press, HapticKind.Toggle -> HapticPattern.Tick
+    HapticKind.Confirm, HapticKind.Gesture -> HapticPattern.Thud
+}
+
+private fun HapticPattern.toFeedbackType(): HapticFeedbackType = when (this) {
+    HapticPattern.Tick -> HapticFeedbackType.KeyboardTap
+    HapticPattern.Thud -> HapticFeedbackType.LongPress
+}
+
+/**
  * 外观设置里的 `hapticsLevel` 的唯一分发点。
  *
  * 以前只有聊天输入栏的两颗按钮接了震动，设置页的开关、卡片展开、消息操作全都没有，
@@ -57,13 +90,13 @@ enum class HapticKind(val weight: HapticWeight) {
 @Stable
 class AppearanceHaptics internal constructor(
     private val feedback: HapticFeedback,
-    private val level: HapticsLevel,
+    val level: HapticsLevel,
 ) {
     val enabled: Boolean get() = level != HapticsLevel.OFF
 
     fun perform(kind: HapticKind = HapticKind.Press) {
         if (!shouldVibrate(level, kind.weight)) return
-        feedback.performHapticFeedback(kind.toFeedbackType())
+        feedback.performHapticFeedback(kind.pattern().toFeedbackType())
     }
 
     // 常用动作的短名，调用点读起来就是「发送时震一下」
@@ -71,17 +104,28 @@ class AppearanceHaptics internal constructor(
     fun toggle() = perform(HapticKind.Toggle)
     fun confirm() = perform(HapticKind.Confirm)
     fun gesture() = perform(HapticKind.Gesture)
-}
 
-private fun HapticKind.toFeedbackType(): HapticFeedbackType = when (this) {
-    // 轻点：键盘按键那一档，几乎所有 ROM 都实现了
-    HapticKind.Press -> HapticFeedbackType.KeyboardTap
-    // 切换：分段控件的刻度感
-    HapticKind.Toggle -> HapticFeedbackType.SegmentTick
-    // 有后果的动作：长按那一档，最明确
-    HapticKind.Confirm -> HapticFeedbackType.LongPress
-    // 拖拽/阈值：手势阈值确认
-    HapticKind.Gesture -> HapticFeedbackType.GestureThresholdActivate
+    /**
+     * 设置页那颗「检查震动」按钮走的路径：轻点 + 有后果的动作各来一下。
+     *
+     * 全部经过 [perform]，也就是和真实点击完全同一条链（同一份档位判断、同一个
+     * `LocalHapticFeedback`），不是另开一个 Vibrator。所以：
+     * - OFF 一声不响；
+     * - LIGHT 只有第二下（Major）；
+     * - FULL 两下都有。
+     *
+     * 两下之间留 [PROBE_GAP_MS]：贴在一起发会被系统并成一次，用户就分不出这两档了。
+     */
+    suspend fun probe() {
+        perform(HapticKind.Press)
+        delay(PROBE_GAP_MS)
+        perform(HapticKind.Confirm)
+    }
+
+    companion object {
+        /** 两次震动之间的间隔：短到不拖沓，长到能被当成两下 */
+        const val PROBE_GAP_MS = 160L
+    }
 }
 
 /**
@@ -108,6 +152,8 @@ fun rememberAppearanceHaptics(): AppearanceHaptics {
  * 设置页试听：选了哪一档就当场震一下，OFF 一声不响。
  *
  * 不读 [LocalHapticsLevel]，因为这一下发生在写回设置之前——控制器拿到的还是旧档位。
+ * 这里直接用 `LongPress`：不管新档位是 LIGHT 还是 FULL，先让手感落地，再让
+ * 「检查震动」按钮去证明档位真的改了行为。
  */
 @Composable
 fun rememberHapticsPreview(): (HapticsLevel) -> Unit {
@@ -134,6 +180,7 @@ fun Modifier.hapticPress(
     val haptics = rememberAppearanceHaptics()
     val pressed by interactionSource.collectIsPressedAsState()
 
+    // 按下那一刻就发，不等抬手：抬手才震的手感是「点完了才响」，像慢半拍
     LaunchedEffect(pressed, haptics, kind) {
         if (pressed && enabled) {
             haptics.perform(kind)

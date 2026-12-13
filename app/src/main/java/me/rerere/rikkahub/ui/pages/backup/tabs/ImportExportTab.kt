@@ -156,7 +156,10 @@ fun ImportExportTab(
                             }
 
                             // 从Cherry Studio备份恢复
-                            vm.restoreFromCherryStudio(tempFile)
+                            vm.restoreFromCherryStudio(
+                                tempFile,
+                                context.getString(R.string.error_cherry_studio_no_providers),
+                            )
 
                             // 清理临时文件
                             tempFile.delete()

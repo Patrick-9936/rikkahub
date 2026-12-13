@@ -176,11 +176,11 @@ class BackupVM(
 
     suspend fun restoreFromDeepSeek(uri: Uri): DeepSeekImportResult = deepSeekMigrator.import(uri)
 
-    fun restoreFromCherryStudio(file: File) {
+    fun restoreFromCherryStudio(file: File, emptyMessage: String) {
         val importProviders = CherryStudioProviderImporter.importProviders(file)
 
         if (importProviders.isEmpty()) {
-            throw IllegalArgumentException("No importable providers found in Cherry Studio backup")
+            throw IllegalArgumentException(emptyMessage)
         }
 
         Log.i(TAG, "restoreFromCherryStudio: import ${importProviders.size} providers: $importProviders")

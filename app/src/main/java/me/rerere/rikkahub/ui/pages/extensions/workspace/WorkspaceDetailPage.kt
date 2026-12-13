@@ -37,7 +37,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -128,9 +127,11 @@ import me.rerere.rikkahub.ui.components.ui.ItemActionMenu
 import me.rerere.rikkahub.ui.components.ui.PagerTab
 import me.rerere.rikkahub.ui.components.ui.PagerTabs
 import me.rerere.rikkahub.ui.components.ui.cardGroupItemShape
+import me.rerere.rikkahub.ui.theme.LocalListItemStyle
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
 import me.rerere.rikkahub.utils.fileSizeToString
 import me.rerere.rikkahub.utils.writeClipboardText
 import me.rerere.ui.components.RikkaConfirmDialog
@@ -375,7 +376,7 @@ fun WorkspaceDetailPage(id: String) {
     state.exportResult?.let { result ->
         AlertDialog(
             onDismissRequest = vm::dismissExportResult,
-            title = { Text("导出结果") },
+            title = { Text(stringResource(R.string.workspace_detail_export_result_title)) },
             text = { Text(result, modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = vm::dismissExportResult) { Text(stringResource(R.string.common_confirm)) }
@@ -889,7 +890,7 @@ private fun WorkspaceFilesPage(
                     expanded = row.entry.path in state.expandedPaths,
                     area = state.area,
                     copyPath = state.layout?.absolutePath(state.area, row.entry.path),
-                    shape = cardGroupItemShape(index, rows.size),
+                    shape = cardGroupItemShape(index, rows.size, LocalListItemStyle.current),
                     modifier = Modifier.padding(bottom = if (index == rows.lastIndex) 0.dp else 2.dp),
                     onResolveImage = { onResolveImage(row.entry, state.area) },
                     selecting = selecting,
@@ -922,7 +923,10 @@ private fun WorkspaceFilesPage(
                 colors = CustomColors.floatingToolbarColors,
                 leadingContent = {
                     IconButton(onClick = { exitSelection() }) {
-                        Icon(HugeIcons.Cancel01, contentDescription = "取消多选")
+                        Icon(
+                            HugeIcons.Cancel01,
+                            contentDescription = stringResource(R.string.workspace_detail_cancel_selection),
+                        )
                     }
                 },
                 trailingContent = {
@@ -931,7 +935,14 @@ private fun WorkspaceFilesPage(
                             selectedPaths = if (allSelected) emptySet() else files.map { it.path }.toSet()
                         },
                     ) {
-                        Icon(HugeIcons.CheckList, contentDescription = if (allSelected) "取消全选" else "全选")
+                        Icon(
+                            HugeIcons.CheckList,
+                            contentDescription = if (allSelected) {
+                                stringResource(R.string.workspace_detail_deselect_all)
+                            } else {
+                                stringResource(R.string.workspace_detail_select_all)
+                            },
+                        )
                     }
                 },
             ) {
@@ -945,7 +956,7 @@ private fun WorkspaceFilesPage(
                         modifier = Modifier.size(ButtonDefaults.IconSize),
                     )
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text("导出 (${selectedFiles.size})")
+                    Text(stringResource(R.string.workspace_detail_export_selected, selectedFiles.size))
                 }
             }
         }
@@ -1029,7 +1040,7 @@ private fun ExportProgressCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = scaledCornerShape(20.dp),
         color = CustomColors.listItemColors.containerColor,
     ) {
         Column(
@@ -1037,7 +1048,7 @@ private fun ExportProgressCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "正在导出 $completed/$total",
+                text = stringResource(R.string.workspace_detail_exporting_progress, completed, total),
                 style = MaterialTheme.typography.bodyMedium,
             )
             LinearWavyProgressIndicator(
@@ -1101,7 +1112,8 @@ private fun WorkspaceFileItem(
             .combinedClickable(
                 onClick = onOpen,
                 onLongClick = if (entry.isDirectory) null else onLongClick,
-                onLongClickLabel = if (entry.isDirectory) null else "选择文件",
+                onLongClickLabel = if (entry.isDirectory) null
+                else stringResource(R.string.workspace_detail_select_file),
             ),
         shape = shape,
         color = containerColor,
@@ -1143,7 +1155,7 @@ private fun WorkspaceFileItem(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(scaledCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1266,7 +1278,7 @@ private fun WorkspaceFileItem(
 private fun ErrorCard(message: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = scaledCornerShape(20.dp),
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {

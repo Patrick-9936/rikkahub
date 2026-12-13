@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -56,6 +57,7 @@ import me.rerere.rikkahub.data.datastore.CORNER_SCALE_RANGE
 import me.rerere.rikkahub.data.datastore.ChatFontFamily
 import me.rerere.rikkahub.data.datastore.DisplaySetting
 import me.rerere.rikkahub.data.datastore.GLASS_LEVEL_RANGE
+import me.rerere.rikkahub.data.datastore.GlassScope
 import me.rerere.rikkahub.data.datastore.glassLevelFromSlider
 import me.rerere.rikkahub.data.datastore.HapticsLevel
 import me.rerere.rikkahub.data.datastore.InterfaceFont
@@ -69,8 +71,10 @@ import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupValue
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceButtons
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
+import me.rerere.rikkahub.ui.components.ui.GlassFilledTonalButton
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 import me.rerere.rikkahub.ui.modifier.rememberHapticsPreview
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
@@ -88,6 +92,8 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
     val chatFontFamily = rememberChatFontFamily(displaySetting)
     // 选震动档位时当场震一下：OFF 没反应、LIGHT/FULL 有反应，这条设置才算看得见
     val previewHaptics = rememberHapticsPreview()
+    // 「检查震动」按钮用当前已保存的档位走完整分发链
+    val hapticsProbe = rememberAppearanceHaptics()
 
     fun updateDisplaySetting(setting: DisplaySetting) {
         displaySetting = setting
@@ -192,6 +198,8 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                             steps = 9,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        // 滑块下面就地放一份样品：不用离开这一屏，「拖动 → 颜色变」是同一眼的事
+                        ContrastSample()
                     }
                     formItem(
                         headlineContent = { Text(stringResource(R.string.setting_appearance_list_style_title)) },
@@ -252,6 +260,16 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                             ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
                         }
                     }
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_haptics_test_title)) },
+                        supportingContent = { Text(stringResource(appearance.hapticsLevel.testDesc())) },
+                    ) {
+                        // 走的是和普通点击一样的 AppearanceHaptics.probe()，不是另开一个 Vibrator：
+                        // 按下去有反应，说明整个档位链路是通的
+                        GlassFilledTonalButton(onClick = { scope.launch { hapticsProbe.probe() } }) {
+                            Text(stringResource(R.string.setting_appearance_haptics_test_action))
+                        }
+                    }
                     switchItem(
                         checked = appearance.tabularNumbers,
                         onCheckedChange = { enabled -> updateAppearance { it.copy(tabularNumbers = enabled) } },
@@ -265,6 +283,20 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                 CardGroup(
                     title = { Text(stringResource(R.string.setting_appearance_glass_section)) },
                 ) {
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_glass_scope_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_glass_scope_desc)) },
+                        trailingContent = { CardGroupValue(appearance.glassScope.labelUI()) },
+                    ) {
+                        ConnectedChoiceButtons(
+                            options = GlassScope.entries,
+                            selected = appearance.glassScope,
+                            onSelect = { scope -> updateAppearance { it.copy(glassScope = scope) } },
+                            minHeight = 56.dp,
+                        ) { option, selected ->
+                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
+                        }
+                    }
                     formItem(
                         headlineContent = { Text(stringResource(R.string.setting_appearance_glass_title)) },
                         supportingContent = { Text(stringResource(R.string.setting_appearance_glass_desc)) },
@@ -598,6 +630,16 @@ private fun AvatarShapeOption.labelUI(): String = stringResource(
 )
 
 @Composable
+private fun GlassScope.labelUI(): String = stringResource(
+    when (this) {
+        GlassScope.OFF -> R.string.setting_appearance_glass_scope_off
+        GlassScope.BARS -> R.string.setting_appearance_glass_scope_bars
+        GlassScope.SURFACES -> R.string.setting_appearance_glass_scope_surfaces
+        GlassScope.FULL -> R.string.setting_appearance_glass_scope_full
+    }
+)
+
+@Composable
 private fun HapticsLevel.labelUI(): String = stringResource(
     when (this) {
         HapticsLevel.OFF -> R.string.setting_appearance_haptics_off
@@ -605,6 +647,52 @@ private fun HapticsLevel.labelUI(): String = stringResource(
         HapticsLevel.FULL -> R.string.setting_appearance_haptics_full
     }
 )
+
+/** 「检查震动」按钮下面那行说明：先说清楚这一档应该听到几声，按下去再对一遍 */
+private fun HapticsLevel.testDesc(): Int = when (this) {
+    HapticsLevel.OFF -> R.string.setting_appearance_haptics_test_desc_off
+    HapticsLevel.LIGHT -> R.string.setting_appearance_haptics_test_desc_light
+    HapticsLevel.FULL -> R.string.setting_appearance_haptics_test_desc_full
+}
+
+/**
+ * 对比度滑块正下方的样品。
+ *
+ * 三段文字分别用 `onSurface` / `onSurfaceVariant` / `outline` 画，中间一条 `outlineVariant`
+ * 的细线：拖滑块时这四样一起变，用户在同一个屏幕里就能确认对比度是不是真的落到了配色上，
+ * 不用退出去看聊天页再猜。
+ */
+@Composable
+private fun ContrastSample() {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.setting_appearance_contrast_preview_primary),
+                color = colors.onSurface,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = stringResource(R.string.setting_appearance_contrast_preview_secondary),
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            HorizontalDivider(color = colors.outlineVariant)
+            Text(
+                text = stringResource(R.string.setting_appearance_contrast_preview_outline),
+                color = colors.outline,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
 
 @Composable
 private fun InterfaceFont.labelUI(): String = stringResource(
@@ -668,7 +756,10 @@ private fun importCustomChatFontInternal(context: Context, uri: Uri): ImportedCh
         runCatching {
             Typeface.createFromFile(tempFile)
         }.onFailure { error ->
-            throw IllegalArgumentException(error.message ?: "Invalid font file", error)
+            throw IllegalArgumentException(
+                error.message ?: context.getString(R.string.error_invalid_font_file),
+                error,
+            )
         }
 
         replaceCustomChatFontInternal(fontDir, tempFile, targetFile)

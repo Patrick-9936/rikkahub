@@ -65,27 +65,54 @@ private val DispersionCyan = Color(0xFF7DE8FF)
 private val DispersionMagenta = Color(0xFFFF8BD4)
 
 /**
- * 给漂浮层铺玻璃。
+ * 给任意表面铺玻璃：唯一的入口，[paint] 决定走哪条路径。
  *
- * [level] 来自外观设置的 `glassLevel`（1..3），0 直接原样返回。[containerColor] 以
- * [glassTintAlpha] 的透明度盖在折射结果上。
+ * - [GlassPaint.BACKDROP]：有背景快照 + API 33 时，模糊和折射、色散在同一遍 renderEffect 里，
+ *   外加手绘的底色/亮带/亮边/内阴影（`onDrawSurface`）；
+ * - [GlassPaint.BLUR]：没有快照（旧系统、或调用方只想要 haze 的模糊），
+ *   只画手绘玻璃层，模糊交给外层的 `hazeBlur`；
+ * - [GlassPaint.TINT]：完全不采样，只有底色 + specular + 亮边 + 内阴影。
+ *   卡片、按钮、弹窗走这条——便宜，且在纯色背景上也明显是玻璃。
  *
- * 背景是一块纯色时折射和模糊都看不出来（没有纹理可弯），所以描边、specular 亮带、色散彩边和
- * 内阴影是必须的：它们让「开没开玻璃」在纯色背景上也一眼能分辨。真正有内容从下面滚过去时，
- * 折射和模糊才接手负责「透」的那一半。
+ * [edges] = false 时只铺底色，不画亮带/亮边/色散。分组列表里相邻两行用它，
+ * 否则每一行都自带一圈边，中间那些 2dp 的缝会变成一叠横线。
  */
 @Composable
-fun Modifier.liquidGlass(
-    backdrop: LayerBackdrop,
+fun Modifier.glassSurface(
+    backdrop: LayerBackdrop?,
     shape: Shape,
     level: Int,
     containerColor: Color,
     tintAlpha: Float = glassTintAlpha(level),
+    paint: GlassPaint = GlassPaint.BACKDROP,
+    edges: Boolean = true,
 ): Modifier {
-    if (level <= 0) return this
+    if (level <= 0 || paint == GlassPaint.NONE) return this
+    // 想采样但拿不到快照/系统太老：退到手绘层，而不是什么都不画
+    val wantsSample = paint == GlassPaint.BACKDROP && backdrop != null && isLiquidGlassSupported
+    if (!wantsSample) {
+        return glassSurfaceOverlay(
+            shape = shape,
+            level = level,
+            tintColor = containerColor,
+            tintAlpha = tintAlpha,
+            edges = edges,
+        )
+    }
+    // 采样层配额用完（一屏多个弹窗时就可能撞上）：同样退到手绘层，观感几乎不变
+    if (!rememberGlassSamplingSlot()) {
+        return glassSurfaceOverlay(
+            shape = shape,
+            level = level,
+            tintColor = containerColor,
+            tintAlpha = tintAlpha,
+            edges = edges,
+        )
+    }
+
     val spec = remember(level) { glassSpec(level) }
     return this.drawBackdrop(
-        backdrop = backdrop,
+        backdrop = backdrop!!,
         shape = { shape },
         effects = {
             blur(radius = spec.blurRadiusDp.dp.toPx())
@@ -122,10 +149,33 @@ fun Modifier.liquidGlass(
                 level = level,
                 tintColor = containerColor,
                 tintAlpha = tintAlpha,
+                edges = edges,
             )
         },
     )
 }
+
+/**
+ * 老入口，等同于 [glassSurface] 的 `BACKDROP` 分支。
+ *
+ * 输入框和顶栏胶囊一直调它，保留是为了不改那两处的 call site。
+ */
+@Composable
+fun Modifier.liquidGlass(
+    backdrop: LayerBackdrop,
+    shape: Shape,
+    level: Int,
+    containerColor: Color,
+    tintAlpha: Float = glassTintAlpha(level),
+): Modifier = glassSurface(
+    backdrop = backdrop,
+    shape = shape,
+    level = level,
+    containerColor = containerColor,
+    tintAlpha = tintAlpha,
+    paint = GlassPaint.BACKDROP,
+)
+
 
 /**
  * 外投影。必须画在**玻璃节点之外**：M3 的 Surface 内部会把整条修饰符链 clip 到形状上，
@@ -151,17 +201,26 @@ fun Modifier.glassDropShadow(shape: Shape, level: Int): Modifier {
  * 手绘玻璃层：底色 + 顶部亮带 + 色散彩边 + 1dp 亮边 + 底部内阴影。
  *
  * 只画不采样，所以哪儿都能用：API 33 以下贴在 haze 模糊上，就是「没有折射但确实是一块玻璃」；
- * API 33+ 由 [Modifier.liquidGlass] 的 `onDrawSurface` 复用同一份代码。
+ * API 33+ 由 [Modifier.glassSurface] 的 `onDrawSurface` 复用同一份代码。
+ *
+ * [edges] = false：只铺底色。分组列表里相邻的行用它，不然每行一圈描边会把整组切成一叠横线。
  */
 fun Modifier.glassSurfaceOverlay(
     shape: Shape,
     level: Int,
     tintColor: Color,
     tintAlpha: Float = glassTintAlpha(level),
+    edges: Boolean = true,
 ): Modifier {
     if (level <= 0) return this
     return this.drawBehind {
-        drawGlassSurface(shape = shape, level = level, tintColor = tintColor, tintAlpha = tintAlpha)
+        drawGlassSurface(
+            shape = shape,
+            level = level,
+            tintColor = tintColor,
+            tintAlpha = tintAlpha,
+            edges = edges,
+        )
     }
 }
 
@@ -175,13 +234,14 @@ fun DrawScope.drawGlassSurface(
     level: Int,
     tintColor: Color,
     tintAlpha: Float = glassTintAlpha(level),
+    edges: Boolean = true,
 ) {
     if (level <= 0) return
     val path = shape.toGlassPath(size, layoutDirection, this)
     val borderWidth = 1.dp.toPx()
-    val specular = glassSpecularAlpha(level)
-    val borderAlpha = glassBorderAlpha(level)
-    val chromatic = glassChromaticAlpha(level)
+    val specular = if (edges) glassSpecularAlpha(level) else 0f
+    val borderAlpha = if (edges) glassBorderAlpha(level) else 0f
+    val chromatic = if (edges) glassChromaticAlpha(level) else 0f
 
     clipPath(path) {
         if (tintAlpha > 0f) {

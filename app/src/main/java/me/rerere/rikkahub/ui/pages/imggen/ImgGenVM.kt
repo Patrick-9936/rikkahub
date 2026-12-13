@@ -25,6 +25,7 @@ import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.ui.ImageAspectRatio
 import me.rerere.ai.ui.ImageGenerationItem
 import me.rerere.common.android.appTempFolder
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
@@ -204,10 +205,14 @@ class ImgGenVM(
 
                 val settings = settingsStore.awaitLoaded()
                 val model = settings.findModelById(settings.imageGenerationModelId)
-                    ?: throw IllegalStateException("No model selected")
+                    ?: throw IllegalStateException(
+                        getApplication<Application>().getString(R.string.error_image_model_not_selected)
+                    )
 
                 val provider = model.findProvider(settings.providers)
-                    ?: throw IllegalStateException("Provider not found")
+                    ?: throw IllegalStateException(
+                        getApplication<Application>().getString(R.string.error_provider_not_found)
+                    )
 
                 val requestPrompt = _prompt.value
                 val params = ImageGenerationParams(
@@ -230,7 +235,7 @@ class ImgGenVM(
             } catch (e: Exception) {
                 if(e is CancellationException) return@launch
                 Log.e(TAG, "Failed to generate image", e)
-                _error.value = e.message ?: "Unknown error occurred"
+                _error.value = e.message ?: getApplication<Application>().getString(R.string.error_unknown)
             } finally {
                 _isGenerating.value = false
             }
@@ -248,10 +253,14 @@ class ImgGenVM(
 
                 val settings = settingsStore.awaitLoaded()
                 val model = settings.findModelById(settings.imageGenerationModelId)
-                    ?: throw IllegalStateException("No model selected")
+                    ?: throw IllegalStateException(
+                        getApplication<Application>().getString(R.string.error_image_model_not_selected)
+                    )
 
                 val provider = model.findProvider(settings.providers)
-                    ?: throw IllegalStateException("Provider not found")
+                    ?: throw IllegalStateException(
+                        getApplication<Application>().getString(R.string.error_provider_not_found)
+                    )
 
                 val requestPrompt = _prompt.value
                 val sourceImages = _referenceImages.value
@@ -278,7 +287,7 @@ class ImgGenVM(
             } catch (e: Exception) {
                 if (e is CancellationException) return@launch
                 Log.e(TAG, "Failed to edit image", e)
-                _error.value = e.message ?: "Unknown error occurred"
+                _error.value = e.message ?: getApplication<Application>().getString(R.string.error_unknown)
             } finally {
                 _isGenerating.value = false
             }

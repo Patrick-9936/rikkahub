@@ -21,7 +21,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -58,6 +58,7 @@ import me.rerere.rikkahub.service.BackgroundShellTask
 import me.rerere.rikkahub.ui.components.richtext.HighlightCodeBlock
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupIcon
+import me.rerere.rikkahub.utils.mirrorForRtl
 import org.koin.compose.koinInject
 import java.io.IOException
 
@@ -91,7 +92,7 @@ fun BackgroundTasksSheet(
     }
     val selected = tasks.find { it.id == selectedId }
 
-    ModalBottomSheet(
+    GlassModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
@@ -186,7 +187,11 @@ private fun ColumnScope.TaskDetail(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         IconButton(onClick = onBack) {
-            Icon(HugeIcons.ArrowLeft01, contentDescription = stringResource(R.string.back))
+            Icon(
+                HugeIcons.ArrowLeft01,
+                contentDescription = stringResource(R.string.back),
+                modifier = Modifier.mirrorForRtl(),
+            )
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(text = task.id, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)

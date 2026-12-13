@@ -22,7 +22,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.PermanentNavigationDrawer
 import androidx.compose.material3.Scaffold
@@ -55,7 +54,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import me.rerere.ui.components.RikkaConfirmDialog
 import me.rerere.ui.toast.ToastType
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -93,6 +91,11 @@ import me.rerere.rikkahub.ui.components.ai.rememberChatAttachmentPickerActions
 import me.rerere.rikkahub.ui.components.glass.glassSource
 import me.rerere.rikkahub.ui.components.glass.isLiquidGlassSupported
 import me.rerere.rikkahub.ui.components.glass.rememberGlassBackdrop
+import me.rerere.rikkahub.ui.components.glass.rememberGlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
+import me.rerere.rikkahub.ui.components.glass.LocalGlassLayerBudget
+import me.rerere.rikkahub.ui.components.ui.GlassConfirmDialog
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
@@ -289,9 +292,13 @@ private fun ChatPageContent(
     val hazeState = rememberHazeState()
     // 液滴玻璃的背景快照：整页背景 + 消息列表录一次，漂浮层（输入框、顶部胶囊）拿它做折射
     val glassBackdrop = rememberGlassBackdrop()
+    val appearance = LocalAppearance.current
+    val glassPolicy = rememberGlassPolicy()
+    // 玻璃的采样配额：顶栏两个胶囊 + 输入面板就是三层，再多也不可能有（只有 BAR 会采样）
+    val glassLayerBudget = rememberGlassLayerBudget(appearance.glassScope)
     // 只有真的会走 backdrop 折射时才挂 layerBackdrop：不挂时少一整屏的离屏图层，
-    // 玻璃关掉（0 级）或者系统版本不够时，开销和改动前一模一样
-    val glassActive = isLiquidGlassSupported && LocalAppearance.current.glassLevel > 0
+    // 玻璃关掉（0 级 / scope = OFF）或者系统版本不够时，开销和改动前一模一样
+    val glassActive = isLiquidGlassSupported && glassPolicy.recordingSnapshot
     var showFilesSheet by remember { mutableStateOf(false) }
     val attachmentPickerActions = rememberChatAttachmentPickerActions(
         inputState = inputState,
@@ -335,7 +342,10 @@ private fun ChatPageContent(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize()
     ) {
-        CompositionLocalProvider(LocalLiquidGlassBackdrop provides glassBackdrop) {
+        CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides glassBackdrop,
+            LocalGlassLayerBudget provides glassLayerBudget,
+        ) {
             Scaffold(
                 topBar = {
                     TopBar(
@@ -533,7 +543,7 @@ private fun ChatPageContent(
             }
         }
 
-        RikkaConfirmDialog(
+        GlassConfirmDialog(
             show = showDeleteConfirm,
             title = stringResource(R.string.confirm_delete),
             confirmText = stringResource(R.string.delete),
@@ -591,7 +601,8 @@ private fun ChatFilesPickerSheet(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
-    ModalBottomSheet(
+    // 底部弹窗在独立 window 里，采不到页面快照：走 PANEL 的「底色 + 亮边」玻璃，不假装有折射
+    GlassModalBottomSheet(
         sheetState = filesSheetState,
         onDismissRequest = { dismissAll() },
     ) {

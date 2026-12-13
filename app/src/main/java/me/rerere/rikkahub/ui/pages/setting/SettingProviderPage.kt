@@ -33,7 +33,10 @@ import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
+import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ProvideTextStyle
@@ -57,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,6 +91,7 @@ import me.rerere.rikkahub.ui.components.ui.ItemActionMenu
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
 import me.rerere.rikkahub.ui.components.ui.cardGroupItemShape
+import me.rerere.rikkahub.ui.theme.LocalListItemStyle
 import me.rerere.rikkahub.ui.components.ui.decodeProviderSetting
 import me.rerere.rikkahub.ui.components.ui.longPressReorder
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -287,7 +292,7 @@ private fun RecommendProviderButton(
     }
 
     if (showSheet) {
-        ModalBottomSheet(
+        GlassModalBottomSheet(
             onDismissRequest = { showSheet = false },
             sheetState = rememberBottomSheetState(
                 initialValue = SheetValue.Hidden,
@@ -312,7 +317,7 @@ private fun RecommendProviderButton(
                         RecommendProviderItem(
                             provider = provider,
                             added = provider.id in addedIds,
-                            shape = cardGroupItemShape(index, RECOMMENDED_PROVIDERS.size),
+                            shape = cardGroupItemShape(index, RECOMMENDED_PROVIDERS.size, LocalListItemStyle.current),
                             onAdd = {
                                 onAdd(provider)
                                 toaster.show(
@@ -373,7 +378,10 @@ private fun RecommendProviderItem(
             }
             FilledTonalIconButton(onClick = onAdd, enabled = !added) {
                 if (added) {
-                    Icon(HugeIcons.Tick02, contentDescription = "已添加")
+                    Icon(
+                        HugeIcons.Tick02,
+                        contentDescription = stringResource(R.string.setting_provider_page_added),
+                    )
                 } else {
                     Icon(HugeIcons.Add01, contentDescription = stringResource(R.string.setting_provider_page_add))
                 }
@@ -602,7 +610,7 @@ private fun AddButton(onAdd: (ProviderSetting) -> Unit) {
     }
 
     if (showSheet) {
-        ModalBottomSheet(
+        GlassModalBottomSheet(
             onDismissRequest = { showSheet = false },
             sheetState = rememberBottomSheetState(
                 initialValue = SheetValue.Hidden,
@@ -623,13 +631,24 @@ private fun AddButton(onAdd: (ProviderSetting) -> Unit) {
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     templates.fastForEachIndexed { index, template ->
+                        val rowShape = cardGroupItemShape(index, templates.size, LocalListItemStyle.current)
+                        val rowColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        val policy = rememberPanelPolicy()
                         Surface(
                             onClick = {
                                 showSheet = false
                                 dialogState.open(template.copyProvider(Uuid.random()))
                             },
-                            shape = cardGroupItemShape(index, templates.size),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = rowShape,
+                            modifier = Modifier.glassSurfaceFor(
+                                target = GlassTarget.CARD,
+                                shape = rowShape,
+                                policy = policy,
+                                containerColor = rowColor,
+                                // 行之间本来就有 2dp 缝，每行都画一整圈亮边会变成一叠横线
+                                edges = false,
+                            ),
+                            color = policy.containerColorFor(GlassTarget.CARD, rowColor),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -763,8 +782,9 @@ private fun ProviderItem(
                     }
                     Tag(type = TagType.INFO) {
                         Text(
-                            stringResource(
-                                R.string.setting_provider_page_model_count,
+                            pluralStringResource(
+                                R.plurals.setting_provider_page_model_count_quantity,
+                                provider.models.size,
                                 provider.models.size
                             )
                         )

@@ -33,7 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -49,9 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,6 +62,7 @@ import me.rerere.rikkahub.ui.components.ui.TagType
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalTTSState
 import me.rerere.rikkahub.ui.pages.setting.components.TTSProviderConfigure
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
 import me.rerere.tts.provider.TTSProviderSetting
@@ -130,16 +129,16 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
                             .fillMaxWidth(),
                         provider = provider,
                         dragHandle = {
-                            val haptic = LocalHapticFeedback.current
+                            val haptic = rememberAppearanceHaptics()
                             IconButton(
                                 onClick = {},
                                 modifier = Modifier
                                     .longPressDraggableHandle(
                                         onDragStarted = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                            haptic.gesture()
                                         },
                                         onDragStopped = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                            haptic.press()
                                         }
                                     )
                             ) {
@@ -178,7 +177,7 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
         val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var currentProvider by remember(provider) { mutableStateOf(provider) }
 
-        ModalBottomSheet(
+        GlassModalBottomSheet(
             onDismissRequest = {
                 editingProvider = null
             },
@@ -254,7 +253,7 @@ private fun AddTTSProviderButton(onAdd: (TTSProviderSetting) -> Unit) {
 
     if (showBottomSheet) {
         val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        GlassModalBottomSheet(
             onDismissRequest = {
                 showBottomSheet = false
             },

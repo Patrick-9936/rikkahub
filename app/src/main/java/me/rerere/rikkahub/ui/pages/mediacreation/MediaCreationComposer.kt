@@ -56,7 +56,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
@@ -122,6 +122,8 @@ import me.rerere.rikkahub.data.model.canSubmit
 import me.rerere.rikkahub.data.model.mixesFramesWithReferences
 import me.rerere.rikkahub.data.model.withRequired
 import me.rerere.rikkahub.ui.components.ai.PickerHeader
+import me.rerere.rikkahub.ui.theme.scaledCorner
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
 import me.rerere.ui.components.FormItem
 import me.rerere.ui.components.Tooltip
 import me.rerere.ui.sketch.SketchDialog
@@ -556,7 +558,6 @@ private fun AssetRow(
 }
 
 private val AssetTileSize = 60.dp
-private val AssetTileShape = RoundedCornerShape(12.dp)
 
 @Composable
 private fun AssetTile(
@@ -576,7 +577,7 @@ private fun AssetTile(
             playIconSize = 10.dp,
             modifier = Modifier
                 .fillMaxSize()
-                .clip(AssetTileShape)
+                .clip(scaledCornerShape(12.dp))
                 .clickable(enabled = roleOptions.isNotEmpty() || onDraw != null) { showMenu = true },
         )
         if (label != null) {
@@ -588,7 +589,7 @@ private fun AssetTile(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                    .clip(RoundedCornerShape(bottomStart = scaledCorner(12.dp), bottomEnd = scaledCorner(12.dp)))
                     .background(Color.Black.copy(alpha = 0.5f))
                     .padding(vertical = 1.dp),
             )
@@ -648,7 +649,7 @@ private fun EmptyAssetTile(label: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.size(AssetTileSize),
-        shape = AssetTileShape,
+        shape = scaledCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
@@ -741,7 +742,7 @@ private fun AssetPickerSheet(
                         poster = item.output.posterPath?.let(resolve),
                         modifier = Modifier
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(scaledCornerShape(8.dp))
                             .clickable { onSelect(item.output) },
                     )
                 }
@@ -824,7 +825,7 @@ private fun ModelRow(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = scaledCornerShape(12.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
     ) {
         Row(
@@ -1208,7 +1209,7 @@ private fun ComposerSheet(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
-    ModalBottomSheet(
+    GlassModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         dragHandle = { BottomSheetDefaults.DragHandle() },

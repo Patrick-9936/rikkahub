@@ -70,6 +70,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.ui.theme.scaledCorner
 import me.rerere.ui.toast.ToastType
 import me.rerere.ui.toast.ToasterState
 import me.rerere.hugeicons.HugeIcons
@@ -135,7 +136,7 @@ fun MediaCreationPage(id: String) {
     }
 
     Scaffold(
-        modifier = Modifier.heroContainer(mediaCreationHeroKey(id), RoundedCornerShape(heroCorner)),
+        modifier = Modifier.heroContainer(mediaCreationHeroKey(id), RoundedCornerShape(scaledCorner(heroCorner))),
         topBar = {
             TopAppBar(
                 title = {

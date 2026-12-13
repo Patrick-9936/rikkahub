@@ -50,14 +50,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
 import me.rerere.ui.toast.ToastType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -117,7 +117,7 @@ internal fun MediaCreationRecordItem(
 ) {
     val record = node.record
     var preview by remember { mutableStateOf<MediaPreview?>(null) }
-    val haptic = LocalHapticFeedback.current
+    val haptic = rememberAppearanceHaptics()
 
     Card(
         modifier = modifier
@@ -128,7 +128,7 @@ internal fun MediaCreationRecordItem(
                     Modifier.pointerInput(node.id) {
                         detectTapGestures(
                             onLongPress = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                haptic.confirm()
                                 vm.startSelection(node.id)
                             },
                         )
@@ -277,7 +277,7 @@ private fun InputThumbnail(
     Box(
         modifier = Modifier
             .size(48.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(scaledCornerShape(8.dp))
             .clickable { onPreview(MediaPreview(file, isVideo)) },
     ) {
         MediaThumbnail(
@@ -313,7 +313,7 @@ private fun RecordProgress(record: MediaCreationRecord) {
     }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        shape = RoundedCornerShape(12.dp),
+        shape = scaledCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -346,7 +346,7 @@ private fun RecordFailure(record: MediaCreationRecord) {
         } else {
             MaterialTheme.colorScheme.onErrorContainer
         },
-        shape = RoundedCornerShape(12.dp),
+        shape = scaledCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         SelectionContainer {
@@ -425,7 +425,7 @@ private fun OutputTile(
     Box(
         modifier = modifier
             .aspectRatio(output.aspectRatio())
-            .clip(RoundedCornerShape(12.dp))
+            .clip(scaledCornerShape(12.dp))
             .clickable { onPreview(MediaPreview(file, output.isVideo)) },
     ) {
         MediaThumbnail(

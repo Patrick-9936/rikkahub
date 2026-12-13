@@ -24,6 +24,7 @@ import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.MessageNode
+import me.rerere.rikkahub.utils.mirrorForRtl
 
 @Composable
 fun ChatMessageBranchSelector(
@@ -59,7 +60,9 @@ fun ChatMessageBranchSelector(
                         }
                     )
                     .padding(8.dp)
-                    .size(16.dp),
+                    .size(16.dp)
+                    // 上一分支/下一分支是方向语义，RTL 下箭头跟着阅读方向翻
+                    .mirrorForRtl(),
                 tint = actionColor
             )
 
@@ -89,7 +92,8 @@ fun ChatMessageBranchSelector(
                         }
                     )
                     .padding(8.dp)
-                    .size(16.dp),
+                    .size(16.dp)
+                    .mirrorForRtl(),
                 tint = actionColor
             )
         }

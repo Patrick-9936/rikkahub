@@ -36,6 +36,7 @@ import me.rerere.hugeicons.stroke.Play
 import me.rerere.rikkahub.ui.context.LocalTTSState
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.CustomTtsState
+import me.rerere.rikkahub.utils.mirrorForRtl
 import me.rerere.tts.model.PlaybackState
 import me.rerere.tts.model.PlaybackStatus
 import androidx.compose.ui.res.stringResource
@@ -115,6 +116,8 @@ fun TTSController() {
                     Icon(
                         imageVector = if (expand) HugeIcons.ArrowLeft01 else HugeIcons.ArrowRight01,
                         contentDescription = stringResource(if (expand) R.string.accessibility_tts_collapse else R.string.accessibility_tts_expand),
+                        // 指向面板的箭头有方向含义，RTL 下镜像
+                        modifier = Modifier.mirrorForRtl(),
                     )
                 }
             }

@@ -69,9 +69,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -109,7 +107,9 @@ import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionContext
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionItem
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionList
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionProvider
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
 import me.rerere.rikkahub.ui.components.glass.glassDropShadow
+import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
 import me.rerere.rikkahub.ui.components.ui.KeepScreenOn
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionManager
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionRecordAudio
@@ -120,12 +120,12 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import me.rerere.rikkahub.ui.modifier.HapticKind
 import me.rerere.rikkahub.ui.modifier.springyPress
-import me.rerere.rikkahub.ui.theme.LocalAppearance
 import me.rerere.rikkahub.ui.theme.LocalLiquidGlassBackdrop
 import me.rerere.rikkahub.utils.SoundEffectPlayer
 import org.koin.compose.koinInject
 import me.rerere.rikkahub.ui.pages.chat.VoicePhase
 import me.rerere.rikkahub.ui.pages.chat.VoiceSessionState
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 import kotlin.uuid.Uuid
 
 @Composable
@@ -158,7 +158,9 @@ fun ChatInput(
 ) {
     val toaster = LocalToaster.current
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    val glassLevel = LocalAppearance.current.glassLevel
+    // 面板属于 BAR：等级从策略里拿。直接读滑块的话，`GlassScope.OFF` 下遮罩会留一条半透明的边——
+    // 玻璃明明关了，输入区却不是改动前的样子。
+    val glassLevel = rememberGlassPolicy().levelFor(GlassTarget.BAR)
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -190,7 +192,8 @@ fun ChatInput(
 
     val asr = LocalASRState.current
     val asrState by asr.state.collectAsState()
-    val hapticFeedback = LocalHapticFeedback.current
+    // 震动走统一档位：ASR 起停是有后果的动作（Major），OFF 时不响
+    val haptics = rememberAppearanceHaptics()
     val soundEffectPlayer: SoundEffectPlayer = koinInject()
     LaunchedEffect(Unit) {
         soundEffectPlayer.preload(R.raw.asr_start, R.raw.asr_stop)
@@ -201,12 +204,12 @@ fun ChatInput(
     LaunchedEffect(asrState.status) {
         when (asrState.status) {
             ASRStatus.Listening -> {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                haptics.gesture()
                 soundEffectPlayer.play(R.raw.asr_start)
             }
 
             ASRStatus.Stopping -> {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                haptics.press()
                 soundEffectPlayer.play(R.raw.asr_stop)
             }
 
@@ -223,7 +226,7 @@ fun ChatInput(
     // 玻璃开着时把终点收到 0.82：整块不透明的底等于把玻璃压在实色上，投影和边缘都没了；
     // 留一点透，滚动中的消息会从输入框周围透出来，和玻璃面板的取样对得上。
     val scrimColor = MaterialTheme.colorScheme.background
-    val scrimEndAlpha = if (LocalAppearance.current.glassLevel > 0) 0.82f else 1f
+    val scrimEndAlpha = if (glassLevel > 0) 0.82f else 1f
     val imeInsets = WindowInsets.ime
     Surface(
         color = Color.Transparent,
@@ -811,7 +814,8 @@ private fun QuickMessageButton(
     state: ChatInputState,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val hapticFeedback = LocalHapticFeedback.current
+    // 长按快捷消息是有后果的动作（Major）
+    val haptics = rememberAppearanceHaptics()
     IconButton(
         onClick = {
             expanded = !expanded
@@ -835,7 +839,7 @@ private fun QuickMessageButton(
                                 expanded = false
                             },
                             onLongClick = {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                haptics.confirm()
                                 state.setMessageText(quickMessage.content)
                                 expanded = false
                             },

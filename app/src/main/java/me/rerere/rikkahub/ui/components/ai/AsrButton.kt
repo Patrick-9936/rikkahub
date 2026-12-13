@@ -10,7 +10,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,6 +45,7 @@ import me.rerere.rikkahub.R
 import me.rerere.asr.ASRStatus
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Voice
+import me.rerere.rikkahub.ui.theme.rememberMotionEnabled
 
 private enum class AsrDisplayState {
     Idle, Connecting, Active
@@ -101,7 +101,7 @@ internal fun AsrButton(
         AnimatedContent(
             targetState = displayState,
             transitionSpec = {
-                (fadeIn(tween(200)) togetherWith fadeOut(tween(200)))
+                (fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) togetherWith fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()))
                     .using(SizeTransform(clip = false))
             },
             label = "asr_content_switch"
@@ -125,16 +125,22 @@ internal fun AsrButton(
                         modifier = Modifier.size(36.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        val infiniteTransition = rememberInfiniteTransition(label = "asr_pulse")
-                        val scale by infiniteTransition.animateFloat(
-                            initialValue = 0.8f,
-                            targetValue = 1.2f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(600, easing = LinearEasing),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "asr_pulse_scale"
-                        )
+                        val motionEnabled = rememberMotionEnabled()
+                        // 0 倍速时不做呼吸灯：点还是那个点，只是不缩放
+                        val scale = if (motionEnabled) {
+                            val infiniteTransition = rememberInfiniteTransition(label = "asr_pulse")
+                            infiniteTransition.animateFloat(
+                                initialValue = 0.8f,
+                                targetValue = 1.2f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(600, easing = LinearEasing),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "asr_pulse_scale"
+                            ).value
+                        } else {
+                            1f
+                        }
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
@@ -196,10 +202,8 @@ private fun AudioLevelDots(
         values.forEachIndexed { index, amp ->
             val animatedAmp by animateFloatAsState(
                 targetValue = amp.coerceIn(0f, 1f),
-                animationSpec = spring(
-                    dampingRatio = 0.6f,
-                    stiffness = 400f,
-                ),
+                // 电平条的弹簧走主题动画方案：0 倍速时 snap，柱子直接跳到位
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                 label = "bar_$index"
             )
             val barHeight = minHeight + (maxHeight - minHeight) * animatedAmp

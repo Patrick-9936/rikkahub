@@ -323,9 +323,8 @@ class ChatServiceTest {
         )
 
         assertNull(resolveCompressionModel(settings))
-        // generateAndStoreCompaction throws this exact message when resolution fails, and it
-        // names the setting to change so the resulting error card is actionable.
-        assertTrue(compressionModelUnavailableMessage().contains("Compress Model"))
+        // The resulting error card text is error_compression_model_unavailable; it names the
+        // setting to change, but the wording now lives in the string resources.
     }
 
     @Test

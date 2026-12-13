@@ -1,5 +1,7 @@
 package me.rerere.rikkahub.ui.components.glass
 
+import me.rerere.rikkahub.data.datastore.GlassScope
+
 /*
  * 玻璃强度 1..3 的全部参数。这里只有纯函数：没有 Compose、没有 Android、没有采样，
  * 所以 `GlassLevelTest` 在 JVM 上直接对它们断言，不用设备就能确认「等级调了确实有东西在变」。
@@ -169,3 +171,128 @@ fun glassSpec(level: Int): GlassSpec {
         shadowAlpha = glassShadowAlpha(l),
     )
 }
+
+/*
+ * ── 覆盖范围 × 等级 → 参数 ──
+ *
+ * 下面这一半回答的是另一个问题：滑块说的是「多厚」，[GlassScope] 说的是「涂到哪些表面」。
+ * 两者乘起来才是屏幕上真正发生的事，所以这段必须是纯函数：
+ * 设置页只存两个数字/枚举，渲染层不自己做决定。
+ */
+
+/** 可以被涂上玻璃的表面类型。不是每个控件一个枚举值，同类的走同一条参数 */
+enum class GlassTarget {
+    /** 顶栏胶囊、输入面板：有整页背景快照，唯一能做真实折射的一类 */
+    BAR,
+
+    /** 底部弹窗、对话框：独立窗口，拿不到页面快照，只能做底色 + 亮边 */
+    PANEL,
+
+    /** CardGroup 的卡片/分组行 */
+    CARD,
+
+    /** FAB、对话框按钮、分段按钮、工具栏按钮 */
+    BUTTON,
+
+    /** 滚动列表里的元素（消息气泡）：只有 FULL 才开，数量不可控 */
+    LIST_ITEM,
+}
+
+/**
+ * 一个表面最终走哪条绘制路径。
+ *
+ * [BACKDROP] 是唯一「真的采样」的分支（模糊 + 折射 + 色散，API 33+）；
+ * [BLUR] 走 haze 的模糊，没有背景快照时用；
+ * [TINT] 只是底色 + specular + 亮边 + 内阴影，不采样——便宜，纯色背景上也看得出是玻璃。
+ */
+enum class GlassPaint { NONE, TINT, BLUR, BACKDROP }
+
+/** 同时参与「真实采样」的玻璃层上限。超过就退化成 [GlassPaint.TINT]，不是不给玻璃 */
+const val MAX_GLASS_SAMPLING_LAYERS: Int = 3
+
+/** 这个范围下哪些表面该有玻璃。等级 ≤ 0 由调用方另行判断（见 [glassTargetLevel]） */
+fun GlassScope.enablesGlass(target: GlassTarget): Boolean = when (this) {
+    GlassScope.OFF -> false
+    GlassScope.BARS -> target == GlassTarget.BAR
+    GlassScope.SURFACES -> target != GlassTarget.LIST_ITEM
+    GlassScope.FULL -> true
+}
+
+/**
+ * 某个表面实际用的等级。
+ *
+ * 面板跟着滑块走；卡片和按钮封顶到 2 级：它们面积小、数量多，3 级的色散彩边在每张卡片上
+ * 都来一遍会变成噪点。列表项封顶到 1 级——FULL 下一个屏幕里几十个气泡，参数只能是最轻的一档。
+ */
+fun glassTargetLevel(scope: GlassScope, level: Int, target: GlassTarget): Int {
+    if (level <= 0 || !scope.enablesGlass(target)) return 0
+    val clamped = level.coerceIn(1, 3)
+    return when (target) {
+        GlassTarget.BAR, GlassTarget.PANEL -> clamped
+        GlassTarget.CARD, GlassTarget.BUTTON -> minOf(clamped, 2)
+        GlassTarget.LIST_ITEM -> 1
+    }
+}
+
+/**
+ * 表面 → 绘制路径。
+ *
+ * [backdropAvailable] 在面板上是 false：底部弹窗和对话框跑在独立的 window 里，
+ * 取样的是那层 window 自己的图层，拿不到页面内容。那里诚实地只做底色 + 亮边，
+ * 不假装有折射（详见 GlassSurface.kt 的注释）。
+ */
+fun glassTargetPaint(
+    scope: GlassScope,
+    level: Int,
+    target: GlassTarget,
+    backdropAvailable: Boolean,
+): GlassPaint {
+    if (glassTargetLevel(scope, level, target) <= 0) return GlassPaint.NONE
+    return when (target) {
+        GlassTarget.BAR -> if (backdropAvailable) GlassPaint.BACKDROP else GlassPaint.BLUR
+        GlassTarget.PANEL -> if (backdropAvailable) GlassPaint.BACKDROP else GlassPaint.TINT
+        GlassTarget.CARD, GlassTarget.BUTTON, GlassTarget.LIST_ITEM -> GlassPaint.TINT
+    }
+}
+
+/**
+ * 表面的底色不透明度。
+ *
+ * 面板沿用滑块那一套「越厚越透」；卡片/按钮/气泡要承载文字，在基础值上补一点实色，
+ * 否则 3 级玻璃配浅色壁纸会把正文吞掉。上限 0.92：再怎么玻璃也得能读。
+ */
+fun glassTargetTintAlpha(scope: GlassScope, level: Int, target: GlassTarget): Float {
+    val effective = glassTargetLevel(scope, level, target)
+    if (effective <= 0) return 0f
+    val bump = when (target) {
+        GlassTarget.BAR -> 0f
+        GlassTarget.PANEL -> 0.06f
+        GlassTarget.CARD -> 0.22f
+        GlassTarget.BUTTON -> 0.20f
+        GlassTarget.LIST_ITEM -> 0.34f
+    }
+    return (glassTintAlpha(effective) + bump).coerceIn(0f, 0.92f)
+}
+
+/** 这个范围下一共有哪些表面会被涂上玻璃，设置页的说明文字和测试都用它 */
+fun glassTargetsInScope(scope: GlassScope): Set<GlassTarget> =
+    GlassTarget.entries.filter { scope.enablesGlass(it) }.toSet()
+
+/**
+ * 允许同时做真实采样的层数。
+ *
+ * 顶栏胶囊左右各一个，加上输入面板，就是三层——再多是不可能的，因为只有这三处属于 BAR。
+ * 卡片/按钮/气泡永远不会出现在采样预算里，它们只有着色，没有采样。
+ */
+fun glassSamplingLayerBudget(scope: GlassScope): Int = when (scope) {
+    GlassScope.OFF -> 0
+    GlassScope.BARS, GlassScope.SURFACES, GlassScope.FULL -> MAX_GLASS_SAMPLING_LAYERS
+}
+
+/**
+ * 页面要不要录一份背景快照（`layerBackdrop`）。
+ *
+ * 关掉或者只开卡片时录了也没人采，等于白付一整屏离屏图层的钱，所以这里和渲染条件绑死。
+ */
+fun glassUsesBackdropSnapshot(scope: GlassScope, level: Int): Boolean =
+    level > 0 && scope.enablesGlass(GlassTarget.BAR)

@@ -22,6 +22,11 @@ data class AppearanceSetting(
     val motionScale: Float = 1f,
     /** 0 = 关闭；1..3 = 玻璃强度（倒角折射 + 色散），需要 API 33+ */
     val glassLevel: Int = 0,
+    /**
+     * 玻璃覆盖到哪些表面。默认 [GlassScope.BARS]：只有顶栏胶囊和输入面板，
+     * 和引入这个设置之前的行为一模一样，不会因为升级突然变重。
+     */
+    val glassScope: GlassScope = GlassScope.BARS,
     /** 0 = 普通，1 = 高对比度（文字/描边更硬） */
     val contrastLevel: Float = 0f,
     /** 界面文字统一使用等宽数字（tnum），数字滚动时宽度不跳 */
@@ -53,6 +58,33 @@ enum class UiDensity(
 
     @SerialName("comfortable")
     COMFORTABLE(1.1f),
+}
+
+/**
+ * 玻璃的覆盖范围。
+ *
+ * 一个滑块控制「多厚」，这个枚举控制「涂到哪些表面」。拆成两个是因为它们的花费完全不同：
+ * 厚度只影响单个节点的着色，覆盖范围决定屏幕上有多少层玻璃同时参与采样。
+ * 面板（底栏 / 顶栏）有真实背景快照可以做折射；卡片、按钮、列表项拿不到快照，
+ * 只能做「底色 + 亮边 + specular」的廉价玻璃，所以默认只开 [BARS]。
+ */
+@Serializable
+enum class GlassScope {
+    /** 完全关闭：即使 [AppearanceSetting.glassLevel] > 0 也按改动前的样子渲染 */
+    @SerialName("off")
+    OFF,
+
+    /** 只有顶栏胶囊和输入面板（默认值，等于引入范围设置之前的行为） */
+    @SerialName("bars")
+    BARS,
+
+    /** 面板 + 卡片/分组列表 + 对话框/底部弹窗 + 按钮 */
+    @SerialName("surfaces")
+    SURFACES,
+
+    /** 上面全部 + 消息气泡等滚动列表里的元素（最重，逐项着色） */
+    @SerialName("full")
+    FULL,
 }
 
 @Serializable

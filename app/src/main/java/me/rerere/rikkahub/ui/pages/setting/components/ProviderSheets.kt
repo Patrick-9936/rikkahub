@@ -11,7 +11,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
+import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,6 +35,7 @@ import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ui.AutoAIIcon
 import me.rerere.rikkahub.ui.components.ui.cardGroupItemShape
+import me.rerere.rikkahub.ui.theme.LocalListItemStyle
 
 // 新建服务商时先选类型的面板
 @Composable
@@ -42,7 +46,7 @@ internal fun <T> ProviderTypeSheet(
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
+    GlassModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -64,10 +68,21 @@ internal fun <T> ProviderTypeSheet(
             Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                 types.fastForEachIndexed { index, type ->
                     val name = typeName(type)
+                    val rowShape = cardGroupItemShape(index, types.size, LocalListItemStyle.current)
+                    val rowColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    val policy = rememberPanelPolicy()
                     Surface(
                         onClick = { onSelect(type) },
-                        shape = cardGroupItemShape(index, types.size),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = rowShape,
+                        modifier = Modifier.glassSurfaceFor(
+                            target = GlassTarget.CARD,
+                            shape = rowShape,
+                            policy = policy,
+                            containerColor = rowColor,
+                            // 行之间本来就有 2dp 缝，每行都画一整圈亮边会变成一叠横线
+                            edges = false,
+                        ),
+                        color = policy.containerColorFor(GlassTarget.CARD, rowColor),
                     ) {
                         Row(
                             modifier = Modifier
@@ -106,7 +121,7 @@ internal fun <T> ProviderEditSheet(
 ) {
     var current by remember(initial) { mutableStateOf(initial) }
 
-    ModalBottomSheet(
+    GlassModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,

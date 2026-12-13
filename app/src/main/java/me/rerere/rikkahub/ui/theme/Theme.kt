@@ -27,8 +27,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import kotlinx.serialization.Serializable
+import me.rerere.rikkahub.ui.components.glass.LocalGlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.rememberGlassLayerBudget
 import me.rerere.rikkahub.ui.hooks.rememberAmoledDarkMode
 import me.rerere.rikkahub.ui.hooks.rememberCurrentColorMode
 import me.rerere.rikkahub.ui.hooks.rememberUserSettingsState
@@ -168,6 +171,8 @@ fun RikkahubTheme(
         LocalHapticsLevel provides appearance.hapticsLevel,
         LocalAvatarShapeOption provides appearance.avatarShape,
         LocalListItemStyle provides appearance.listStyle,
+        // 玻璃采样配额：整个 App 一份，页面可以再套一层自己的（ChatPage 就是）
+        LocalGlassLayerBudget provides rememberGlassLayerBudget(appearance.glassScope),
         LocalDensity provides scaledDensity,
     ) {
         MaterialExpressiveTheme(
@@ -187,7 +192,11 @@ private fun Shapes.scaled(scale: Float, density: Density): Shapes {
     fun CornerBasedShape.scaledShape(): CornerBasedShape {
         if (scale == 1f) return this
 
-        fun CornerSize.scaledDp(): Dp = with(density) { (toPx(probe, density) * scale).toDp() }
+        // 换算统一走 Corner.kt 的纯函数：同一个公式、同一份范围钳制，主题和常量半径不会算出两个值
+        fun CornerSize.scaledDp(): Dp {
+            val radius = with(density) { toPx(probe, density).toDp() }
+            return scaledCornerValue(radius.value, scale).dp
+        }
 
         return when (this) {
             is RoundedCornerShape -> RoundedCornerShape(
@@ -208,12 +217,19 @@ private fun Shapes.scaled(scale: Float, density: Density): Shapes {
         }
     }
 
+    // 五个角不够：五参数构造函数会把 largeIncreased / extraLargeIncreased / extraExtraLarge
+    // 留成默认值（20/32/48dp），而输入框外壳取的正是 largeIncreased——这三个角色不缩放的话，
+    // 倍率就只有一半界面认。full / none 走默认值：full 是百分比圆角，乘倍率只会算出离谱的 dp，
+    // none 是直角，两者本来就不该跟倍率走。
     return Shapes(
         extraSmall = extraSmall.scaledShape(),
         small = small.scaledShape(),
         medium = medium.scaledShape(),
         large = large.scaledShape(),
+        largeIncreased = largeIncreased.scaledShape(),
         extraLarge = extraLarge.scaledShape(),
+        extraLargeIncreased = extraLargeIncreased.scaledShape(),
+        extraExtraLarge = extraExtraLarge.scaledShape(),
     )
 }
 

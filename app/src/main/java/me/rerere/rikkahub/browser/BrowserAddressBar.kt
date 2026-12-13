@@ -44,6 +44,7 @@ import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.MoreVertical
 import me.rerere.hugeicons.stroke.Refresh01
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.utils.mirrorForRtl
 
 /**
  * Top app bar for [BrowserActivity]. Editable URL/search bar + history nav arrows +
@@ -150,12 +151,14 @@ fun BrowserAddressBar(
                 Icon(
                     imageVector = HugeIcons.ArrowLeft01,
                     contentDescription = stringResource(R.string.browser_address_bar_back),
+                    modifier = Modifier.mirrorForRtl(),
                 )
             }
             IconButton(onClick = onForward, enabled = canGoForward) {
                 Icon(
                     imageVector = HugeIcons.ArrowRight01,
                     contentDescription = stringResource(R.string.browser_address_bar_forward),
+                    modifier = Modifier.mirrorForRtl(),
                 )
             }
             IconButton(onClick = onRefresh) {

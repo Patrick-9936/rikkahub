@@ -30,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,8 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,8 +90,10 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 import me.rerere.rikkahub.ui.hooks.rememberSharedPreferenceString
 import me.rerere.rikkahub.ui.theme.extendColors
+import me.rerere.rikkahub.utils.mirrorForRtl
 import me.rerere.rikkahub.utils.toDp
 import me.rerere.ui.icons.HeartIcon
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import org.koin.compose.koinInject
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -344,7 +343,7 @@ fun ModelListSheet(
         }
     }
 
-    ModalBottomSheet(
+    GlassModalBottomSheet(
         onDismissRequest = {
             state.close()
         },
@@ -487,7 +486,7 @@ private fun ColumnScope.ModelList(
             draggingFavoriteOrder = ids
         }
     }
-    val haptic = LocalHapticFeedback.current
+    val haptic = rememberAppearanceHaptics()
 
     val providerPositions = remember(providers, favoriteModels, visibleModelsByProvider) {
         var currentIndex = 0
@@ -611,10 +610,10 @@ private fun ColumnScope.ModelList(
                                 contentDescription = null,
                                 modifier = Modifier.longPressDraggableHandle(
                                     onDragStarted = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                        haptic.gesture()
                                     },
                                     onDragStopped = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                        haptic.press()
                                         val order = draggingFavoriteOrder ?: return@longPressDraggableHandle
                                         coroutineScope.launch {
                                             settingsStore.update { it.copy(favoriteModels = order) }
@@ -647,7 +646,10 @@ private fun ColumnScope.ModelList(
                     Icon(
                         imageVector = if (collapsed) HugeIcons.ArrowRight01 else HugeIcons.ArrowDown01,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier
+                            .size(16.dp)
+                            // 收起/展开的三角：RTL 下收起时指向阅读方向
+                            .mirrorForRtl(),
                         tint = MaterialTheme.colorScheme.primary,
                     )
 
@@ -901,7 +903,10 @@ fun ModelModalityTag(model: Model) {
         Icon(
             imageVector = HugeIcons.ArrowRight01,
             contentDescription = null,
-            modifier = Modifier.size(LocalTextStyle.current.lineHeight.toDp())
+            modifier = Modifier
+                .size(LocalTextStyle.current.lineHeight.toDp())
+                // 输入能力 → 输出能力，RTL 下这个流向也是从右往左
+                .mirrorForRtl(),
         )
         model.outputModalities.fastForEach { modality ->
             Icon(

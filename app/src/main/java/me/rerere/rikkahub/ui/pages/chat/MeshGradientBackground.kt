@@ -24,6 +24,7 @@ import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import me.rerere.rikkahub.ui.theme.rememberMotionEnabled
 
 /**
  * Gemini 风格动态渐变背景。
@@ -49,7 +50,10 @@ fun MeshGradientBackground(
 ) {
     val elapsedMillis = remember { mutableFloatStateOf(0f) }
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
+    val motionEnabled = rememberMotionEnabled()
+    LaunchedEffect(lifecycleOwner, motionEnabled) {
+        // 动画关掉时背景不漂：光斑停在起始相位，画面是静的
+        if (!motionEnabled) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // 从上次暂停处继续,回到前台时不会跳回初始画面
             val start = withInfiniteAnimationFrameMillis { it } - elapsedMillis.floatValue.toLong()

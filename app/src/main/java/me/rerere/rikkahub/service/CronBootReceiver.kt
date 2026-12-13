@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.AppScope
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.db.entity.ScheduledJobRunEntity
 import me.rerere.rikkahub.data.repository.ScheduledJobRepository
 import me.rerere.rikkahub.data.repository.ScheduledJobRunRepository
@@ -103,7 +104,7 @@ class CronBootReceiver : BroadcastReceiver(), KoinComponent {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         if (nm.getNotificationChannel(CronJobWorker.CHANNEL_ID) == null) {
             nm.createNotificationChannel(android.app.NotificationChannel(
-                CronJobWorker.CHANNEL_ID, "Scheduled jobs",
+                CronJobWorker.CHANNEL_ID, ctx.getString(R.string.notification_channel_scheduled_jobs),
                 android.app.NotificationManager.IMPORTANCE_DEFAULT))
         }
         val builder = androidx.core.app.NotificationCompat.Builder(ctx, CronJobWorker.CHANNEL_ID)

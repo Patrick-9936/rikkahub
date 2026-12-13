@@ -17,7 +17,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +31,7 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.AlertCircle
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.theme.scaledCornerShape
+import me.rerere.rikkahub.ui.components.ui.GlassOutlinedButton
 
 /**
  * 权限请求说明对话框
@@ -121,7 +121,8 @@ internal fun PermissionRationaleDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OutlinedButton(
+                        // 对话框里的按钮属于 BUTTON：SURFACES 及以上才上玻璃
+                        GlassOutlinedButton(
                             onClick = onCancel,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -141,7 +142,8 @@ internal fun PermissionRationaleDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OutlinedButton(
+                        // 对话框里的按钮属于 BUTTON：SURFACES 及以上才上玻璃
+                        GlassOutlinedButton(
                             onClick = onCancel,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -175,7 +177,7 @@ private fun PermissionItem(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
         ),
-        shape = RoundedCornerShape(8.dp)
+        shape = scaledCornerShape(8.dp)
     ) {
         Column(
             modifier = Modifier

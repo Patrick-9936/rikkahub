@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,8 +81,10 @@ import me.rerere.rikkahub.ui.components.ui.Favicon
 import me.rerere.rikkahub.ui.components.ui.FaviconRow
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.modifier.shimmer
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
 import me.rerere.rikkahub.utils.JsonInstantPretty
 import me.rerere.rikkahub.utils.jsonPrimitiveOrNull
+import me.rerere.rikkahub.utils.mirrorForRtl
 import me.rerere.rikkahub.utils.openUrl
 import me.rerere.rikkahub.utils.toLocalString
 import org.koin.compose.koinInject
@@ -90,6 +93,7 @@ import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import me.rerere.hugeicons.stroke.Settings03
 import me.rerere.hugeicons.stroke.Pin
 
@@ -150,7 +154,10 @@ class MemoryFileToolUI(override val toolName: String) : ToolUIRenderer {
                         Icon(
                             imageVector = HugeIcons.ArrowRight01,
                             contentDescription = null,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier
+                                .size(12.dp)
+                                // 进入记忆文件的箭头，RTL 下指向阅读方向
+                                .mirrorForRtl(),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                         )
                     }
@@ -239,7 +246,11 @@ object SearchWebToolUI : ToolUIRenderer {
                     size = 18.dp,
                 )
                 Text(
-                    text = stringResource(R.string.chat_message_tool_search_results_count, items.size),
+                    text = pluralStringResource(
+                        R.plurals.chat_message_tool_search_results_count_quantity,
+                        items.size,
+                        items.size,
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                 )
@@ -449,7 +460,11 @@ object ConversationSearchToolUI : ToolUIRenderer {
         val results = results(context)
         if (results.isEmpty()) return
         Text(
-            text = stringResource(R.string.chat_message_tool_search_results_count, results.size),
+            text = pluralStringResource(
+                R.plurals.chat_message_tool_search_results_count_quantity,
+                results.size,
+                results.size,
+            ),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
         )
@@ -572,7 +587,11 @@ object CalendarQueryToolUI : ToolUIRenderer {
             modifier = Modifier.shimmer(isLoading = context.loading),
         ) {
             Text(
-                text = stringResource(R.string.chat_message_tool_search_results_count, events.size),
+                text = pluralStringResource(
+                    R.plurals.chat_message_tool_search_results_count_quantity,
+                    events.size,
+                    events.size,
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
             )
@@ -701,33 +720,45 @@ private fun JsonElement.appMs(): Long =
 private fun JsonElement.appMinutes(): Long =
     jsonObjectOrNull?.get("total_minutes")?.jsonPrimitiveOrNull?.longOrNull ?: (appMs() / 60000)
 
-private val SCREEN_TIME_RANGE_FORMATTER: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("MM-dd HH:mm")
+/**
+ * 按当前 locale 取 "月-日 时:分" 的字段顺序.
+ *
+ * 骨架固定为 MMddHHmm(不带年份, 保持工具行宽度不变), 但分隔符和先后顺序交给
+ * [android.text.format.DateFormat.getBestDateTimePattern]: en 得到 "MM-dd HH:mm",
+ * ru 得到 "dd.MM HH:mm", zh 得到 "MM月dd日 HH:mm". 写死 "MM-dd HH:mm" 会让 ru/zh
+ * 看到美式月-日顺序. 每次调用重取, 这样 per-app 语言切换后不会留着旧 locale.
+ */
+private fun screenTimeRangeFormatter(locale: Locale = Locale.getDefault()): DateTimeFormatter =
+    DateTimeFormatter.ofPattern(
+        android.text.format.DateFormat.getBestDateTimePattern(locale, "MMddHHmm"),
+        locale,
+    )
 
 /**
- * 将工具返回的 ISO 时间字符串格式化为 "MM-dd HH:mm", 解析失败时原样返回.
+ * 将工具返回的 ISO 时间字符串格式化为本地化的 "月-日 时:分", 解析失败时原样返回.
  *
  * 工具用 ZonedDateTime.toString() 输出, 区域 ID 时会带 "[Asia/Shanghai]" 后缀,
  * 故优先用 ZonedDateTime.parse, 再回退到 offset / 本地日期时间.
  */
-private fun formatRangeTime(iso: String): String = runCatching {
-    ZonedDateTime.parse(iso).format(SCREEN_TIME_RANGE_FORMATTER)
-}.recoverCatching {
-    OffsetDateTime.parse(iso).format(SCREEN_TIME_RANGE_FORMATTER)
-}.recoverCatching {
-    LocalDateTime.parse(iso).format(SCREEN_TIME_RANGE_FORMATTER)
-}.getOrDefault(iso)
-
-/** 将分钟数格式化为 "Xh Ym" / "Xh" / "Ym" */
-private fun formatMinutes(minutes: Long): String {
-    val h = minutes / 60
-    val m = minutes % 60
-    return when {
-        h > 0 && m > 0 -> "${h}h ${m}m"
-        h > 0 -> "${h}h"
-        else -> "${m}m"
-    }
+private fun formatRangeTime(iso: String): String {
+    val formatter = screenTimeRangeFormatter()
+    return runCatching {
+        ZonedDateTime.parse(iso).format(formatter)
+    }.recoverCatching {
+        OffsetDateTime.parse(iso).format(formatter)
+    }.recoverCatching {
+        LocalDateTime.parse(iso).format(formatter)
+    }.getOrDefault(iso)
 }
+
+/**
+ * 分钟数格式化为「时:分」（2:15）。
+ *
+ * 原来写死 "2h 15m"，英文单位在所有语言下都出现。formatElapsedTime 只输出数字和冒号，
+ * 各语言都成立，也不用为屏幕时间新增字符串资源。
+ */
+private fun formatMinutes(minutes: Long): String =
+    android.text.format.DateUtils.formatElapsedTime(minutes.coerceAtLeast(0) * 60)
 
 @Composable
 private fun SearchWebPreview(
@@ -815,7 +846,7 @@ private fun SearchWebPreview(
                             modifier = Modifier
                                 .height(120.dp)
                                 .width(160.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(scaledCornerShape(12.dp))
                                 .clickable { context.openUrl(imageUrl) },
                         )
                     }

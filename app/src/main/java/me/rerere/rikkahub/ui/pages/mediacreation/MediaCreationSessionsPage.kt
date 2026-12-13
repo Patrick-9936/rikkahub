@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -54,6 +53,7 @@ import me.rerere.rikkahub.ui.components.ui.ItemActionMenu
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.hooks.heroContainer
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
 import me.rerere.rikkahub.utils.plus
 import me.rerere.rikkahub.utils.toMessageTimeString
 import me.rerere.ui.components.RikkaConfirmDialog
@@ -202,7 +202,6 @@ private fun EmptySessionsState(modifier: Modifier = Modifier) {
     }
 }
 
-private val SessionItemShape = RoundedCornerShape(20.dp)
 private val SessionLeadingSize = 48.dp
 
 // 每个会话按 id 固定分到一个形状，列表看起来不那么整齐划一
@@ -228,9 +227,9 @@ private fun SessionItem(
 ) {
     ListItem(
         onClick = onOpen,
-        shapes = ListItemDefaults.shapes(shape = SessionItemShape),
+        shapes = ListItemDefaults.shapes(shape = scaledCornerShape(20.dp)),
         // 点开时展开成创作页
-        modifier = modifier.heroContainer(mediaCreationHeroKey(session.id.toString()), SessionItemShape),
+        modifier = modifier.heroContainer(mediaCreationHeroKey(session.id.toString()), scaledCornerShape(20.dp)),
         colors = CustomColors.listItemColors,
         leadingContent = {
             val shape = sessionShapes[session.id.hashCode().mod(sessionShapes.size)].toShape()

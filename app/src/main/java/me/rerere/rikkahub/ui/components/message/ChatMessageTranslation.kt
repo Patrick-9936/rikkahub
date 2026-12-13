@@ -29,7 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
@@ -52,8 +52,11 @@ import me.rerere.hugeicons.stroke.LanguageCircle
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ai.TranslationLanguages
 import me.rerere.rikkahub.ui.components.ai.translationLanguageName
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import java.util.Locale
+import me.rerere.rikkahub.ui.theme.rememberMotionEnabled
 
 @Composable
 fun LanguageSelectionDialog(
@@ -61,7 +64,10 @@ fun LanguageSelectionDialog(
     onClearTranslation: () -> Unit = {},
     onDismissRequest: () -> Unit
 ) {
-    ModalBottomSheet(
+    val policy = rememberPanelPolicy()
+    // 卡片的默认底色 = 原来的 containerColor，只在玻璃关着时用得到
+    val cardColor = CardDefaults.cardColors().containerColor
+    GlassModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
     ) {
@@ -88,7 +94,11 @@ fun LanguageSelectionDialog(
                         onClick = {
                             onLanguageSelected(language)
                         },
-                        shape = MaterialTheme.shapes.medium
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(
+                            // 玻璃开着时让底下的面板透出来；关着时原样返回默认底色
+                            containerColor = policy.containerColorFor(GlassTarget.PANEL, cardColor),
+                        )
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -115,7 +125,10 @@ fun LanguageSelectionDialog(
                         onClick = {
                             onClearTranslation()
                         },
-                        shape = MaterialTheme.shapes.medium
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(
+                            containerColor = policy.containerColorFor(GlassTarget.PANEL, cardColor),
+                        )
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -229,16 +242,22 @@ fun CollapsibleTranslationText(
                             color = MaterialTheme.colorScheme.primary
                         )
 
-                        val infiniteTransition = rememberInfiniteTransition(label = "loading")
-                        val alpha by infiniteTransition.animateFloat(
-                            initialValue = 0.3f,
-                            targetValue = 1f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(1000, easing = LinearEasing),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "alpha"
-                        )
+                        val motionEnabled = rememberMotionEnabled()
+                        // 0 倍速时不建无限动画：文字保持常亮，不闪
+                        val alpha = if (motionEnabled) {
+                            val infiniteTransition = rememberInfiniteTransition(label = "loading")
+                            infiniteTransition.animateFloat(
+                                initialValue = 0.3f,
+                                targetValue = 1f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(1000, easing = LinearEasing),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "alpha"
+                            ).value
+                        } else {
+                            1f
+                        }
 
                         Text(
                             text = stringResource(R.string.translating),
@@ -261,3 +280,4 @@ fun CollapsibleTranslationText(
         }
     }
 }
+

@@ -237,9 +237,8 @@ internal fun resolveCompressionModel(settings: Settings): Model? {
 
 /** Message for the compression failure thrown when [resolveCompressionModel] finds nothing
  *  usable, naming the setting so the resulting error card is actionable. */
-internal fun compressionModelUnavailableMessage(): String =
-    "No enabled provider is available for compression. Set a different model under " +
-        "\"Compress Model\" in Settings."
+internal fun compressionModelUnavailableMessage(context: Context): String =
+    context.getString(R.string.error_compression_model_unavailable)
 
 /**
  * Locates the [UIMessagePart.Tool] with [toolCallId] anywhere in [conversation]'s message
@@ -1633,9 +1632,7 @@ class ChatService(
         val model = settings.findModelById(
             initialConversation.chatModelId ?: assistant.chatModelId ?: settings.chatModelId
         )
-            ?: throw IllegalStateException(
-                "No chat model selected. Pick one in Settings → Default models, or send /model in Telegram."
-            )
+            ?: throw IllegalStateException(context.getString(R.string.error_no_chat_model_selected))
         // Defence against an upstream-Settings bug where disabling all providers can leave
         // the assistant's chatModelId pointing at a model whose provider has enabled=false:
         // the model lookup walks every provider regardless of state, so without this gate
@@ -1644,14 +1641,15 @@ class ChatService(
         val resolvedProvider = model.findProvider(settings.providers)
         if (resolvedProvider == null) {
             throw IllegalStateException(
-                "Selected model '${model.displayName.ifBlank { model.modelId }}' has no matching provider. " +
-                    "Pick a different model in Settings or with /model."
+                context.getString(
+                    R.string.error_model_provider_missing,
+                    model.displayName.ifBlank { model.modelId },
+                )
             )
         }
         if (!resolvedProvider.enabled) {
             throw IllegalStateException(
-                "Provider '${resolvedProvider.name}' is disabled — refusing to send. " +
-                    "Re-enable it in Settings → Providers, or pick a different model with /model."
+                context.getString(R.string.error_provider_disabled, resolvedProvider.name)
             )
         }
 
@@ -2761,16 +2759,15 @@ class ChatService(
         }
 
         val model = resolveCompressionModel(settings)
-            ?: throw IllegalStateException(compressionModelUnavailableMessage())
+            ?: throw IllegalStateException(compressionModelUnavailableMessage(context))
         val provider = model.findProvider(settings.providers)
-            ?: throw IllegalStateException("Provider not found")
+            ?: throw IllegalStateException(context.getString(R.string.error_provider_not_found))
         // Same defence as handleLlmTurn — refuse to compress against a disabled provider.
         // resolveCompressionModel already skips disabled providers, so this only guards against
         // a provider being disabled between resolution and this point.
         if (!provider.enabled) {
             throw IllegalStateException(
-                "Provider '${provider.name}' is disabled — cannot compress. " +
-                    "Re-enable it in Settings → Providers, or set a different compression model."
+                context.getString(R.string.error_provider_disabled_compression, provider.name)
             )
         }
 
@@ -2853,7 +2850,7 @@ class ChatService(
 
             return result.message.toText().trim()
                 .takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("Failed to generate compressed summary")
+                ?: throw IllegalStateException(context.getString(R.string.error_compressed_summary_failed))
         }
 
         // Ordinary compression is a map pass over a small number of large groups. The full

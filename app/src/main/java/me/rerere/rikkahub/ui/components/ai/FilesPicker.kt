@@ -42,9 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
@@ -85,8 +88,10 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import me.rerere.rikkahub.utils.formatNumber
+import me.rerere.rikkahub.utils.mirrorForRtl
 import me.rerere.workspace.WorkspaceShellStatus
 import org.koin.compose.koinInject
+import java.text.NumberFormat
 
 // 顺序决定切换方向：往后是进入下一级，往前是返回
 private enum class FilesPickerPage {
@@ -144,16 +149,14 @@ internal fun FilesPicker(
     BackHandler(enabled = page != FilesPickerPage.MAIN) {
         page = page.parent
     }
+    // 前进方向的符号：RTL 下新页面要从左边滑进来，否则和返回手势的方向感相反
+    val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     AnimatedContent(
         targetState = page,
         transitionSpec = {
-            if (targetState > initialState) {
-                slideInHorizontally { it } + fadeIn() togetherWith
-                    slideOutHorizontally { -it } + fadeOut()
-            } else {
-                slideInHorizontally { -it } + fadeIn() togetherWith
-                    slideOutHorizontally { it } + fadeOut()
-            }
+            val direction = if (targetState > initialState) forward else -forward
+            slideInHorizontally { it * direction } + fadeIn() togetherWith
+                slideOutHorizontally { -it * direction } + fadeOut()
         },
         label = "FilesPickerPage"
     ) { currentPage ->
@@ -269,7 +272,12 @@ internal fun FilesPicker(
                                     )
                                 },
                                 trailingContent = {
-                                    Icon(HugeIcons.ArrowRight01, contentDescription = null)
+                                    // 进入子页的箭头，RTL 下指向阅读方向
+                                    Icon(
+                                        HugeIcons.ArrowRight01,
+                                        contentDescription = null,
+                                        modifier = Modifier.mirrorForRtl(),
+                                    )
                                 },
                             ) {
                                 Text(
@@ -339,7 +347,11 @@ internal fun FilesPicker(
                                     Column(horizontalAlignment = Alignment.End) {
                                         if (conversation.messageNodes.isNotEmpty()) {
                                             Text(
-                                                text = stringResource(R.string.chat_page_message_count, conversation.messageNodes.size),
+                                                text = pluralStringResource(
+                                                    R.plurals.chat_page_message_count_quantity,
+                                                    conversation.messageNodes.size,
+                                                    conversation.messageNodes.size,
+                                                ),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -497,7 +509,11 @@ private fun ExtensionPickerPage(
             title = stringResource(R.string.assistant_page_tab_extensions),
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(HugeIcons.ArrowLeft01, contentDescription = stringResource(R.string.back))
+                    Icon(
+                        HugeIcons.ArrowLeft01,
+                        contentDescription = stringResource(R.string.back),
+                        modifier = Modifier.mirrorForRtl(),
+                    )
                 }
             },
         )
@@ -599,7 +615,8 @@ internal fun CountBadge(count: Int) {
         containerColor = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
-        Text(count.toString())
+        // 千位分隔符跟随语言：en 1,234 / ru 1 234
+        Text(NumberFormat.getIntegerInstance().format(count))
     }
 }
 

@@ -18,6 +18,7 @@ class AppearanceSettingRoundTripTest {
         cornerScale = 0.5f,
         motionScale = 0f,
         glassLevel = 3,
+        glassScope = GlassScope.FULL,
         contrastLevel = 1f,
         tabularNumbers = true,
         hapticsLevel = HapticsLevel.FULL,
@@ -54,6 +55,7 @@ class AppearanceSettingRoundTripTest {
         assertTrue(encoded.contains("\"listStyle\":\"separated\""))
         assertTrue(encoded.contains("\"interfaceFont\":\"onest\""))
         assertTrue(encoded.contains("\"hapticsLevel\":\"full\""))
+        assertTrue(encoded.contains("\"glassScope\":\"full\""))
     }
 
     // 默认值必须就是「什么都没改」的样子，否则升级后界面会自己变样
@@ -65,6 +67,8 @@ class AppearanceSettingRoundTripTest {
         assertEquals(1f, defaults.cornerScale)
         assertEquals(1f, defaults.motionScale)
         assertEquals(0, defaults.glassLevel)
+        // 覆盖范围的默认值必须是「只有面板」，否则升级后卡片会自己变玻璃
+        assertEquals(GlassScope.BARS, defaults.glassScope)
         assertEquals(0f, defaults.contrastLevel)
         assertEquals(false, defaults.tabularNumbers)
         assertEquals(HapticsLevel.OFF, defaults.hapticsLevel)

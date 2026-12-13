@@ -475,10 +475,10 @@ class MediaPlaybackService : Service() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Media playback",
+            getString(R.string.notification_channel_media_playback),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Shows media playback controls"
+            description = getString(R.string.notification_channel_media_playback_desc)
             setShowBadge(false)
         }
         val nm = getSystemService(NotificationManager::class.java)

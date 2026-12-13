@@ -1,4 +1,5 @@
 package me.rerere.rikkahub.ui.components.ai
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -29,8 +30,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpSize
@@ -105,7 +104,7 @@ fun ReasoningPicker(
         )
     }
     val interactionSource = remember { MutableInteractionSource() }
-    val hapticFeedback = LocalHapticFeedback.current
+    val haptics = rememberAppearanceHaptics()
     // 拖动过程中就跟随滑块预览，松手后才真正提交
     val previewLevel = levels[sliderState.value.roundToInt().coerceIn(0, levelCount - 1)]
 
@@ -116,10 +115,10 @@ fun ReasoningPicker(
     LaunchedEffect(sliderState) {
         snapshotFlow { sliderState.value.roundToInt() }
             .drop(1)
-            .collect { hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+            .collect { haptics.toggle() }
     }
 
-    ModalBottomSheet(
+    GlassModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
     ) {

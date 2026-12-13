@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
@@ -49,6 +48,7 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.rikkahub.ui.theme.JetbrainsMono
+import me.rerere.rikkahub.utils.mirrorForRtl
 
 @Composable
 fun JsonTree(
@@ -69,7 +69,7 @@ fun JsonTree(
     }
 
     selectedString?.let { content ->
-        ModalBottomSheet(
+        GlassModalBottomSheet(
             onDismissRequest = { selectedString = null },
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
         ) {
@@ -133,7 +133,9 @@ private fun JsonObjectNode(
                 contentDescription = expandStateDesc,
                 modifier = Modifier
                     .padding(start = (depth * 16).dp)
-                    .size(14.dp),
+                    .size(14.dp)
+                    // 三角形有方向含义，RTL 下要镜像；放在最内层，否则 padding 也跟着翻边
+                    .mirrorForRtl(),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (key != null) {
@@ -201,7 +203,9 @@ private fun JsonArrayNode(
                 contentDescription = expandStateDesc,
                 modifier = Modifier
                     .padding(start = (depth * 16).dp)
-                    .size(14.dp),
+                    .size(14.dp)
+                    // 三角形有方向含义，RTL 下要镜像；放在最内层，否则 padding 也跟着翻边
+                    .mirrorForRtl(),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (key != null) {

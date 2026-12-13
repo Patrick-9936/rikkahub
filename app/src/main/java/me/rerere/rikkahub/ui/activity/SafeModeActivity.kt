@@ -35,7 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -65,6 +65,8 @@ import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.sync.BackupManager
 import me.rerere.rikkahub.ui.pages.backup.components.BackupDialog
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.hooks.writeStringPreference
 import me.rerere.rikkahub.ui.theme.RikkahubTheme
@@ -133,7 +135,11 @@ class SafeModeActivity : ComponentActivity() {
                             throw e
                         } catch (e: Throwable) {
                             Log.e(TAG, "Failed to export backup", e)
-                            Toast.makeText(context, "Export failed: ${e.message ?: e}", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.error_export_failed, e.message ?: e.toString()),
+                                Toast.LENGTH_LONG,
+                            ).show()
                         } finally {
                             exporting = false
                         }
@@ -170,7 +176,11 @@ class SafeModeActivity : ComponentActivity() {
                             throw e
                         } catch (e: Throwable) {
                             Log.e(TAG, "Failed to import backup", e)
-                            Toast.makeText(context, "Import failed: ${e.message ?: e}", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.error_import_failed, e.message ?: e.toString()),
+                                Toast.LENGTH_LONG,
+                            ).show()
                         } finally {
                             importing = false
                         }
@@ -413,7 +423,7 @@ private fun AssistantPickerSheet(
         else settings.assistants.filter { it.tags.any { id -> id in selectedTagIds } }
     }
 
-    ModalBottomSheet(
+    GlassModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
@@ -468,8 +478,9 @@ private fun AssistantPickerSheet(
                         modifier = Modifier.animateItem(),
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(
+                            // 玻璃开着时让底下的面板透出来；关着时原样返回 surface
                             containerColor = if (checked) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surface,
+                            else policy.containerColorFor(GlassTarget.PANEL, MaterialTheme.colorScheme.surface),
                             contentColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer
                             else MaterialTheme.colorScheme.onSurface,
                         ),

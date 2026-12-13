@@ -37,6 +37,9 @@ import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.ArrowUpDouble
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
+import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
 
 // 消息列表上浮着的小组件：底部的建议回复、侧边的快速跳转
 
@@ -93,18 +96,11 @@ internal fun BoxScope.MessageJumper(
             modifier = Modifier.padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                onClick = {
-                    scope.launch {
-                        state.scrollToItem(0)
-                    }
-                },
-                shape = CircleShape,
-                tonalElevation = 4.dp,
-                color = MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    4.dp
-                ).copy(alpha = 0.65f)
-            ) {
+            MessageJumperButton(onClick = {
+                scope.launch {
+                    state.scrollToItem(0)
+                }
+            }) {
                 Icon(
                     imageVector = HugeIcons.ArrowUpDouble,
                     contentDescription = null,
@@ -112,22 +108,15 @@ internal fun BoxScope.MessageJumper(
                         .padding(4.dp)
                 )
             }
-            Surface(
-                onClick = {
-                    scope.launch {
-                        state.animateScrollToItem(
-                            (state.firstVisibleItemIndex - 1).fastCoerceAtLeast(
-                                0
-                            )
+            MessageJumperButton(onClick = {
+                scope.launch {
+                    state.animateScrollToItem(
+                        (state.firstVisibleItemIndex - 1).fastCoerceAtLeast(
+                            0
                         )
-                    }
-                },
-                shape = CircleShape,
-                tonalElevation = 4.dp,
-                color = MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    4.dp
-                ).copy(alpha = 0.65f)
-            ) {
+                    )
+                }
+            }) {
                 Icon(
                     imageVector = HugeIcons.ArrowUp01,
                     contentDescription = null,
@@ -135,17 +124,11 @@ internal fun BoxScope.MessageJumper(
                         .padding(4.dp)
                 )
             }
-            Surface(
-                onClick = {
-                    scope.launch {
-                        state.animateScrollToItem(state.firstVisibleItemIndex + 1)
-                    }
-                },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    4.dp
-                ).copy(alpha = 0.65f)
-            ) {
+            MessageJumperButton(onClick = {
+                scope.launch {
+                    state.animateScrollToItem(state.firstVisibleItemIndex + 1)
+                }
+            }) {
                 Icon(
                     imageVector = HugeIcons.ArrowDown01,
                     contentDescription = null,
@@ -153,17 +136,11 @@ internal fun BoxScope.MessageJumper(
                         .padding(4.dp)
                 )
             }
-            Surface(
-                onClick = {
-                    scope.launch {
-                        state.scrollToItem(state.layoutInfo.totalItemsCount - 1)
-                    }
-                },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceColorAtElevation(
-                    4.dp
-                ).copy(alpha = 0.65f),
-            ) {
+            MessageJumperButton(onClick = {
+                scope.launch {
+                    state.scrollToItem(state.layoutInfo.totalItemsCount - 1)
+                }
+            }) {
                 Icon(
                     imageVector = HugeIcons.ArrowDownDouble,
                     contentDescription = stringResource(R.string.chat_page_scroll_to_bottom),
@@ -173,4 +150,34 @@ internal fun BoxScope.MessageJumper(
             }
         }
     }
+}
+
+/**
+ * 浮在消息之上的圆形按钮。
+ *
+ * 属于 [GlassTarget.BUTTON]：SURFACES 及以上才上玻璃，而且只做「底色 + 亮边」——
+ * 这四个按钮叠在滚动内容上，每个都去采一次背景等于给屏幕加四层离屏图层，
+ * 观感提升抵不上代价。默认 BARS 时这里和改动前完全一样。
+ */
+@Composable
+private fun MessageJumperButton(
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val policy = rememberGlassPolicy()
+    val baseColor = MaterialTheme.colorScheme.surfaceColorAtElevation(4.dp).copy(alpha = 0.65f)
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        tonalElevation = if (policy.isActiveFor(GlassTarget.BUTTON)) 0.dp else 4.dp,
+        modifier = Modifier.glassSurfaceFor(
+            target = GlassTarget.BUTTON,
+            shape = CircleShape,
+            policy = policy,
+            containerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(4.dp),
+            edges = false,
+        ),
+        color = policy.containerColorFor(GlassTarget.BUTTON, baseColor),
+        content = content,
+    )
 }

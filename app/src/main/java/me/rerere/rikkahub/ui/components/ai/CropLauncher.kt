@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.common.android.Logging
 import me.rerere.common.android.appTempFolder
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.ui.crop.ImageCropDialog
 import me.rerere.ui.toast.ToastType
@@ -62,8 +63,11 @@ internal fun useCropLauncher(
                     }.onFailure { error ->
                         Logging.log("CropLauncher", "crop failed: ${error.message} | ${error.stackTraceToString()}")
                         toaster.show(
-                            "Failed to crop image: ${error.message ?: "unknown error"}",
-                            type = ToastType.Error
+                            context.getString(
+                                R.string.error_crop_failed,
+                                error.message ?: context.getString(R.string.error_unknown),
+                            ),
+                            type = ToastType.Error,
                         )
                     }
                     outputFile.delete()

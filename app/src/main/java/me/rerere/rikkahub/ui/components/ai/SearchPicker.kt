@@ -67,6 +67,7 @@ import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.ui.components.ui.AutoAIIcon
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.pages.setting.SearchAbilityTagLine
+import me.rerere.rikkahub.utils.mirrorForRtl
 
 enum class SearchMode {
     OFF,
@@ -151,7 +152,11 @@ internal fun SearchPickerPage(
             title = stringResource(R.string.use_web_search),
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(HugeIcons.ArrowLeft01, contentDescription = stringResource(R.string.back))
+                    Icon(
+                        HugeIcons.ArrowLeft01,
+                        contentDescription = stringResource(R.string.back),
+                        modifier = Modifier.mirrorForRtl(),
+                    )
                 }
             },
         )
@@ -328,7 +333,11 @@ private fun SearchPicker(
                                 contentDescription = stringResource(R.string.search_picker_title),
                             )
                         }
-                        Icon(HugeIcons.ArrowRight01, contentDescription = null)
+                        Icon(
+                            HugeIcons.ArrowRight01,
+                            contentDescription = null,
+                            modifier = Modifier.mirrorForRtl(),
+                        )
                     }
                 },
             ) {
@@ -370,7 +379,11 @@ internal fun SearchProviderPicker(
             title = stringResource(R.string.search_picker_select_provider),
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(HugeIcons.ArrowLeft01, contentDescription = stringResource(R.string.back))
+                    Icon(
+                        HugeIcons.ArrowLeft01,
+                        contentDescription = stringResource(R.string.back),
+                        modifier = Modifier.mirrorForRtl(),
+                    )
                 }
             },
         )

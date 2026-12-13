@@ -1,7 +1,6 @@
 package me.rerere.ui.components
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -77,7 +76,8 @@ fun Switch(
         } else {
             0.dp
         },
-        animationSpec = tween(durationMillis = 150),
+        // 主题动画方案已经按外观设置缩放过：0% 时是 snap，滑块直接跳到位
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "thumbOffset"
     )
 

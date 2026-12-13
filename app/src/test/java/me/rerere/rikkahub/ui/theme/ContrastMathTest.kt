@@ -90,10 +90,34 @@ class ContrastMathTest {
     }
 
     @Test
-    fun `secondary text closes less than the outline so hierarchy survives`() {
-        // 100% 时描边比次级正文收得更狠，否则整屏一样硬
+    fun `full level puts secondary text on the body colour`() {
+        // 用户报的是「拖到 100% 眼睛看不出来」。次级正文必须整条拉到正文色，
+        // 设置页每一条说明文字才会跟着变；只拉到 60% 是看不到的。
+        assertEquals(1f, CONTRAST_ON_SURFACE_VARIANT_WEIGHT, 0f)
+        val secondary = 0xFF524345L // 典型 M3 light 次级正文
+        val onSurface = 0xFF22191AL // 正文色
+        assertEquals(
+            onSurface,
+            mixArgb(secondary, onSurface, contrastMix(1f, CONTRAST_ON_SURFACE_VARIANT_WEIGHT)),
+        )
+    }
+
+    @Test
+    fun `outline variant stays a notch lighter than the outline`() {
+        // 分割线/装饰线不能和描边一样实，否则整屏全是同一条硬线
         assertTrue(CONTRAST_OUTLINE_WEIGHT > CONTRAST_OUTLINE_VARIANT_WEIGHT)
-        assertTrue(CONTRAST_OUTLINE_VARIANT_WEIGHT > CONTRAST_ON_SURFACE_VARIANT_WEIGHT)
-        assertTrue(CONTRAST_ON_SURFACE_VARIANT_WEIGHT > 0f)
+        assertTrue(CONTRAST_OUTLINE_VARIANT_WEIGHT > 0f)
+        // 容器往底色靠的力度要比正文弱得多，不然卡片和背景会融成一块
+        assertTrue(CONTRAST_SURFACE_WEIGHT in 0f..0.5f)
+    }
+
+    @Test
+    fun `surface toning is a no-op at zero and visible at full`() {
+        val container = 0xFFFBEABEL // 典型 M3 light surfaceContainer
+        val surface = 0xFFFFF8F7L
+        assertEquals(container, mixArgb(container, surface, contrastMix(0f, CONTRAST_SURFACE_WEIGHT)))
+        assertTrue(
+            mixArgb(container, surface, contrastMix(1f, CONTRAST_SURFACE_WEIGHT)) != container
+        )
     }
 }

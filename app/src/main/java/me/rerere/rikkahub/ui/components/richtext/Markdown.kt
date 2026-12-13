@@ -76,6 +76,7 @@ import me.rerere.bettertext.text.ComposableInline
 import me.rerere.bettertext.text.DrawnInline
 import me.rerere.bettertext.text.InlineAlign
 import me.rerere.bettertext.text.InlineMetrics
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 import kotlin.time.Clock
@@ -179,7 +180,7 @@ fun MarkdownBlock(
                     model = rememberWorkspaceImageUrl(image.url),
                     contentDescription = image.alt,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(scaledCornerShape(8.dp))
                         .widthIn(min = 120.dp)
                         .heightIn(min = 120.dp),
                 )

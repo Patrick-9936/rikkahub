@@ -47,9 +47,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
@@ -82,6 +80,9 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.AssistantAffectScope
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.replaceRegexes
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
+import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.richtext.SelectableContent
 import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
@@ -95,6 +96,7 @@ import me.rerere.rikkahub.ui.modifier.hapticPress
 import me.rerere.rikkahub.ui.modifier.shimmer
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalWorkspaceId
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 import me.rerere.rikkahub.ui.theme.LocalChatFontFamily
 import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
 import me.rerere.rikkahub.ui.theme.scaledCorner
@@ -334,8 +336,8 @@ private fun MessagePartsBlock(
     onUserMessageClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    // 消息输出HapticFeedback
-    val hapticFeedback = LocalHapticFeedback.current
+    // 消息输出HapticFeedback：走统一档位，OFF 时这里一声不响
+    val haptics = rememberAppearanceHaptics()
     val settings = LocalSettings.current
     val partsState by rememberUpdatedState(parts)
 
@@ -364,7 +366,7 @@ private fun MessagePartsBlock(
             .debounce(50.milliseconds)
             .collect { parts ->
                 if (parts.isNotEmpty() && loading && settings.displaySetting.enableMessageGenerationHapticEffect) {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.KeyboardTap)
+                    haptics.press()
                 }
             }
     }
@@ -650,10 +652,20 @@ private fun ChatMessageBubble(
         RoundedCornerShape(topStart = tailCorner, topEnd = corner, bottomEnd = corner, bottomStart = corner)
     }
     val contentColor = contentColorFor(color)
+    // 气泡属于 LIST_ITEM：只有 FULL 才会被涂上玻璃，其余档位下策略原样返回，
+    // 底色也回到调用方算好的那个颜色，观感和改动前一致。
+    val glassPolicy = rememberGlassPolicy()
     Box(
         modifier = modifier
+            .glassSurfaceFor(
+                target = GlassTarget.LIST_ITEM,
+                shape = shape,
+                policy = glassPolicy,
+                containerColor = color,
+                edges = false,
+            )
             .clipDrawing(shape)
-            .background(color)
+            .background(glassPolicy.containerColorFor(GlassTarget.LIST_ITEM, color))
             .then(
                 if (onClick != null) {
                     Modifier

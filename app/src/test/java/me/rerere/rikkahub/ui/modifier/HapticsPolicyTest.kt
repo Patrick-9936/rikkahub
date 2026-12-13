@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.modifier
 
 import me.rerere.rikkahub.data.datastore.HapticsLevel
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,5 +56,41 @@ class HapticsPolicyTest {
         assertTrue(HapticKind.Toggle.weight == HapticWeight.Minor)
         assertTrue(HapticKind.Confirm.weight == HapticWeight.Major)
         assertTrue(HapticKind.Gesture.weight == HapticWeight.Major)
+    }
+
+    @Test
+    fun `off fires nothing across every kind`() {
+        // 「при haptics = OFF ни одного вызова» — обходных путей больше нет:
+        // все точки в приложении идут через shouldVibrate, а он на OFF всегда false
+        var calls = 0
+        HapticKind.entries.forEach { kind ->
+            if (shouldVibrate(HapticsLevel.OFF, kind.weight)) calls++
+        }
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun `every kind maps to a pattern that actually exists on old android`() {
+        // 之前 Toggle 走 SegmentTick、Gesture 走 GestureThresholdActivate，这两个常量
+        // 在 Android 14 以下不存在，开关和分段按钮全哑。现在只剩 Tick / Thud 两种。
+        HapticKind.entries.forEach { kind ->
+            val pattern = kind.pattern()
+            assertEquals("kind=$kind", kind.weight == HapticWeight.Minor, pattern == HapticPattern.Tick)
+        }
+        assertEquals(HapticPattern.Tick, HapticKind.Press.pattern())
+        assertEquals(HapticPattern.Tick, HapticKind.Toggle.pattern())
+        assertEquals(HapticPattern.Thud, HapticKind.Confirm.pattern())
+        assertEquals(HapticPattern.Thud, HapticKind.Gesture.pattern())
+    }
+
+    @Test
+    fun `switching the level changes what the probe fires`() {
+        // 「检查震动」按钮走的是同一个 shouldVibrate：OFF 零下，LIGHT 一下，FULL 两下
+        val probeKinds = listOf(HapticKind.Press, HapticKind.Confirm)
+        fun fired(level: HapticsLevel) = probeKinds.count { shouldVibrate(level, it.weight) }
+
+        assertEquals(0, fired(HapticsLevel.OFF))
+        assertEquals(1, fired(HapticsLevel.LIGHT))
+        assertEquals(2, fired(HapticsLevel.FULL))
     }
 }

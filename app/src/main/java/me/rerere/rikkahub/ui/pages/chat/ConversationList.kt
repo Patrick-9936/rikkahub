@@ -54,8 +54,12 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.ConversationSortOrder
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.ui.theme.extendColors
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
 import me.rerere.rikkahub.utils.mirrorForRtl
 import me.rerere.rikkahub.utils.toLocalString
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
+import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.uuid.Uuid
@@ -126,7 +130,7 @@ fun ColumnScope.ConversationList(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = scaledCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Text(
@@ -258,9 +262,20 @@ private fun ConversationItem(
     var showDropdownMenu by remember {
         mutableStateOf(false)
     }
+    // 抽屉里的会话行属于 LIST_ITEM：只有 FULL 才上玻璃——这是在滚动列表里逐项着色，
+    // 一旦默认打开，长列表的每一行都要多画一层，所以它跟着最重的那一档走
+    val glassPolicy = rememberGlassPolicy()
+    val itemShape = RoundedCornerShape(50f)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(50f))
+            .glassSurfaceFor(
+                target = GlassTarget.LIST_ITEM,
+                shape = itemShape,
+                policy = glassPolicy,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                edges = false,
+            )
+            .clip(itemShape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,

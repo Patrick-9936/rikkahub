@@ -8,18 +8,20 @@ import kotlin.math.roundToInt
 /**
  * 对比度的混合系数。
  *
- * 描边走满：100% 时 `outline` 等于正文色，输入框边框和分割线一眼可见；
- * `outlineVariant` 只走 85%，仍比正文浅一档，不至于把所有装饰线都变成实心黑条；
- * `onSurfaceVariant` 走 60%，次级正文和辅助说明在 100% 时明显变实，但不至于和正文一样。
+ * 走满时三件事同时发生，滑块拖到底一眼就能看出来：
+ * - `outline` 和 `onSurfaceVariant` 直接等于正文色（100% 时完全重合）；
+ * - `outlineVariant` 走 90%，还是比描边浅一档，但已经从「几乎看不见的灰线」变成实线；
+ * - `surfaceContainer*` / `surfaceVariant` 往 `surface` 收，卡片和底的色差被压掉。
  *
- * 0 时三个系数都是 0，函数原样返回，外观设置默认值下的界面前后完全一致。
+ * 0 时所有系数都是 0，函数原样返回，外观设置默认值下的界面前后完全一致。
  */
 internal const val CONTRAST_OUTLINE_WEIGHT = 1f
-internal const val CONTRAST_OUTLINE_VARIANT_WEIGHT = 0.85f
-internal const val CONTRAST_ON_SURFACE_VARIANT_WEIGHT = 0.6f
+internal const val CONTRAST_OUTLINE_VARIANT_WEIGHT = 0.9f
+internal const val CONTRAST_ON_SURFACE_VARIANT_WEIGHT = 1f
+internal const val CONTRAST_SURFACE_WEIGHT = 0.35f
 
 /**
- * 0..1 的滑杆值乘上单项权重，得到这一项要往正文色靠多少。
+ * 0..1 的滑杆值乘上单项权重，得到这一项要往目标色靠多少。
  *
  * 纯函数、无除法：0 和 1 是精确端点，越界被夹回，NaN 当 0 处理（`Float.NaN.coerceIn`
  * 会把 NaN 原样放过，后面线性插值再 `roundToInt` 就变成一个随机的颜色）。
@@ -58,15 +60,30 @@ private fun Color.towards(target: Color, fraction: Float): Color =
  * 把对比度加到**最终**配色上：动态色 / 预设主题 / 自定义主题都先算出自己的 ColorScheme，
  * AMOLED 的黑底再覆盖上去，最后才走这里。这样没有任何一条分支能把设置吃掉。
  *
+ * 老的实现只把次级正文拉到正文色的 60%、`outlineVariant` 拉到 85%，在设置页上几乎看不出
+ * 变化——拖到 100% 和 0% 的截图对比要靠取色器才分得出来。现在次级正文和描边走满同一档，
+ * 滑块停在哪一档，屏上的辅助说明文字就在哪一档变硬。
+ *
  * [RikkahubTheme] 在 `colorSchemeConverted` 之后再调用，单测直接对纯函数下断言。
  */
 internal fun ColorScheme.withContrast(level: Float): ColorScheme {
     val t = if (level.isNaN()) 0f else level.coerceIn(0f, 1f)
     if (t <= 0f) return this
+
+    val text = onSurface
+    // 容器往底色收：颜色越硬，块的层次越靠描边而不是靠色差，不然满屏都是两种灰度
+    val surfaceWeight = contrastMix(t, CONTRAST_SURFACE_WEIGHT)
+
     return copy(
-        outline = outline.towards(onSurface, contrastMix(t, CONTRAST_OUTLINE_WEIGHT)),
-        outlineVariant = outlineVariant.towards(onSurface, contrastMix(t, CONTRAST_OUTLINE_VARIANT_WEIGHT)),
-        // 只动描边的话 0..100% 之间几乎看不出变化，次级正文一起收
-        onSurfaceVariant = onSurfaceVariant.towards(onSurface, contrastMix(t, CONTRAST_ON_SURFACE_VARIANT_WEIGHT)),
+        outline = outline.towards(text, contrastMix(t, CONTRAST_OUTLINE_WEIGHT)),
+        outlineVariant = outlineVariant.towards(text, contrastMix(t, CONTRAST_OUTLINE_VARIANT_WEIGHT)),
+        // 100% 时次级正文和正文完全同色：设置页每一条说明文字都会跟着变
+        onSurfaceVariant = onSurfaceVariant.towards(text, contrastMix(t, CONTRAST_ON_SURFACE_VARIANT_WEIGHT)),
+        surfaceVariant = surfaceVariant.towards(surface, surfaceWeight),
+        surfaceContainerLowest = surfaceContainerLowest.towards(surface, surfaceWeight),
+        surfaceContainerLow = surfaceContainerLow.towards(surface, surfaceWeight),
+        surfaceContainer = surfaceContainer.towards(surface, surfaceWeight),
+        surfaceContainerHigh = surfaceContainerHigh.towards(surface, surfaceWeight),
+        surfaceContainerHighest = surfaceContainerHighest.towards(surface, surfaceWeight),
     )
 }

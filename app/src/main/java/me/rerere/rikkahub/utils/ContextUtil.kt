@@ -27,6 +27,7 @@ import androidx.core.net.toUri
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
+import me.rerere.rikkahub.R
 
 private const val TAG = "ContextUtil"
 
@@ -73,7 +74,7 @@ fun Context.writeClipboardText(text: String) {
         Log.i(TAG, "writeClipboardText: ${text.length} chars")
     }.onFailure {
         Log.e(TAG, "writeClipboardText failed (${text.length} chars)", it)
-        Toast.makeText(this, "Failed to write text into clipboard", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.error_clipboard_write_failed), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -134,7 +135,7 @@ fun Context.openUrl(url: String) {
         intent.launchUrl(this, url.toUri())
     }.onFailure {
         it.printStackTrace()
-        Toast.makeText(this, "Failed to open URL: $url", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.error_open_url_failed, url), Toast.LENGTH_SHORT).show()
     }
 }
 

@@ -87,6 +87,7 @@ import me.rerere.rikkahub.ui.components.ui.ItemActionMenu
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TextArea
 import me.rerere.rikkahub.ui.components.ui.cardGroupItemShape
+import me.rerere.rikkahub.ui.theme.LocalListItemStyle
 import me.rerere.rikkahub.ui.components.ui.longPressReorder
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.theme.ChatFontProvider
@@ -483,7 +484,7 @@ private fun AssistantPromptContent(
                         onUpdate = onUpdate,
                         assistant = assistant,
                         index = index,
-                        shape = cardGroupItemShape(index, assistant.regexes.size),
+                        shape = cardGroupItemShape(index, assistant.regexes.size, LocalListItemStyle.current),
                         expanded = expanded,
                         onExpandedChange = {
                             expandedIds = if (it) expandedIds + regex.id else expandedIds - regex.id

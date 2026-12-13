@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -91,9 +92,9 @@ internal fun MediaCreationParams.summary(kind: MediaKind): List<String> = listOf
     },
     count?.let {
         if (kind == MediaKind.VIDEO) {
-            stringResource(R.string.media_creation_page_summary_video_count, it)
+            pluralStringResource(R.plurals.media_creation_page_summary_video_count_quantity, it, it)
         } else {
-            stringResource(R.string.media_creation_page_summary_image_count, it)
+            pluralStringResource(R.plurals.media_creation_page_summary_image_count_quantity, it, it)
         }
     },
     generateAudio?.let {

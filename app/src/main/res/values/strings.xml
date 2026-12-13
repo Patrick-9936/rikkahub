@@ -256,6 +256,10 @@
   <string name="chat_message_tool_scrape_web">Scrape web page</string>
   <string name="chat_message_tool_search_prefix">Search: %1$s</string>
   <string name="chat_message_tool_search_results_count">%1$d results</string>
+  <plurals name="chat_message_tool_search_results_count_quantity">
+    <item quantity="one">%1$d result</item>
+    <item quantity="other">%1$d results</item>
+  </plurals>
   <string name="chat_message_tool_search_web">Search web: %1$s</string>
   <string name="chat_message_tool_submit">Submit</string>
   <string name="chat_page_cancel">Cancel</string>
@@ -294,6 +298,10 @@
   <string name="chat_page_menu_ai_translator">AI Translator</string>
   <string name="chat_page_menu_image_generation">Image Generation</string>
   <string name="chat_page_message_count">%d messages</string>
+  <plurals name="chat_page_message_count_quantity">
+    <item quantity="one">%1$d message</item>
+    <item quantity="other">%1$d messages</item>
+  </plurals>
   <string name="chat_page_move_to_assistant">Move to Assistant</string>
   <string name="chat_page_new_chat">New Chat</string>
   <string name="chat_page_new_message">New message</string>
@@ -504,6 +512,10 @@
   <string name="prompt_page_empty_hint">Click the button below to add</string>
   <string name="prompt_page_enabled">Enabled</string>
   <string name="prompt_page_entries_count_format">%d entries</string>
+  <plurals name="prompt_page_entries_count_format_quantity">
+    <item quantity="one">%1$d entry</item>
+    <item quantity="other">%1$d entries</item>
+  </plurals>
   <string name="prompt_page_entries_format">Entries (%d)</string>
   <string name="prompt_page_inject_depth">Inject Depth</string>
   <string name="prompt_page_injection_content">Injection Content</string>
@@ -867,6 +879,9 @@
   <string name="setting_appearance_corner_desc">Multiplier for Material corner radii.</string>
   <string name="setting_appearance_contrast_title">Contrast</string>
   <string name="setting_appearance_contrast_desc">Outline weight and contrast. 0% keeps the theme as is.</string>
+  <string name="setting_appearance_contrast_preview_primary">Primary text — unaffected</string>
+  <string name="setting_appearance_contrast_preview_secondary">Secondary text — hardens towards the body colour</string>
+  <string name="setting_appearance_contrast_preview_outline">Outline — becomes the body colour</string>
   <string name="setting_appearance_list_style_title">List style</string>
   <string name="setting_appearance_list_style_desc">How grouped lists are drawn.</string>
   <string name="setting_appearance_list_style_cards">Cards</string>
@@ -885,12 +900,23 @@
   <string name="setting_appearance_haptics_off">Off</string>
   <string name="setting_appearance_haptics_light">Light</string>
   <string name="setting_appearance_haptics_full">Full</string>
+  <string name="setting_appearance_haptics_test_title">Check vibration</string>
+  <string name="setting_appearance_haptics_test_action">Check vibration</string>
+  <string name="setting_appearance_haptics_test_desc_off">Off: this button stays silent.</string>
+  <string name="setting_appearance_haptics_test_desc_light">Light: one buzz, for actions with consequences.</string>
+  <string name="setting_appearance_haptics_test_desc_full">Full: two buzzes — a tap and a long press.</string>
   <string name="setting_appearance_tabular_title">Tabular numbers</string>
   <string name="setting_appearance_tabular_desc">Monospaced digits, so counters do not jitter while updating.</string>
   <string name="setting_appearance_glass_section">Glass</string>
   <string name="setting_appearance_glass_title">Refraction level</string>
-  <string name="setting_appearance_glass_desc">Edge thickness and chromatic fringe on top of the blur. Requires Android 13+; falls back to plain blur.</string>
+  <string name="setting_appearance_glass_desc">Edge thickness and chromatic fringe on top of the blur. Requires Android 13+; older systems keep the blur but lose the refraction. Cards, sheets and dialogs only get tint and rim: refraction needs the page snapshot, which separate windows cannot read.</string>
   <string name="setting_appearance_glass_off">Off</string>
+  <string name="setting_appearance_glass_scope_title">Glass coverage</string>
+  <string name="setting_appearance_glass_scope_desc">Bars is the cheapest: top capsule and input field only. Surfaces adds cards, sheets, dialogs and buttons. Full also tints every message bubble — on long chats that can drop frames.</string>
+  <string name="setting_appearance_glass_scope_off">Nothing</string>
+  <string name="setting_appearance_glass_scope_bars">Bars</string>
+  <string name="setting_appearance_glass_scope_surfaces">Surfaces</string>
+  <string name="setting_appearance_glass_scope_full">Everything</string>
   <string name="setting_appearance_font_section">Font</string>
   <string name="setting_appearance_font_title">Interface font</string>
   <string name="setting_appearance_font_desc">Font for the whole UI except chat. All bundled fonts include full Cyrillic.</string>
@@ -1028,6 +1054,10 @@
   <string name="setting_provider_page_input_modality">Input Modality</string>
   <string name="setting_provider_page_location">Location (e.g. us-central1)</string>
   <string name="setting_provider_page_model_count">%d models</string>
+  <plurals name="setting_provider_page_model_count_quantity">
+    <item quantity="one">%1$d model</item>
+    <item quantity="other">%1$d models</item>
+  </plurals>
   <string name="setting_provider_page_model_display_name">Model Display Name</string>
   <string name="setting_provider_page_model_display_name_placeholder">e.g.: GPT-3.5, for UI display</string>
   <string name="setting_provider_page_model_id">Model ID</string>
@@ -2624,7 +2654,15 @@
   <string name="media_creation_page_summary_auto_duration">Auto duration</string>
   <string name="media_creation_page_summary_seconds">%1$d s</string>
   <string name="media_creation_page_summary_video_count">%1$d clips</string>
+  <plurals name="media_creation_page_summary_video_count_quantity">
+    <item quantity="one">%1$d clip</item>
+    <item quantity="other">%1$d clips</item>
+  </plurals>
   <string name="media_creation_page_summary_image_count">%1$d images</string>
+  <plurals name="media_creation_page_summary_image_count_quantity">
+    <item quantity="one">%1$d image</item>
+    <item quantity="other">%1$d images</item>
+  </plurals>
   <string name="media_creation_page_summary_audio_on">With audio</string>
   <string name="media_creation_page_summary_audio_off">No audio</string>
   <string name="media_creation_page_summary_watermark_on">With watermark</string>
@@ -2793,6 +2831,10 @@
   <string name="translator_page_error">Translation failed</string>
   <string name="translator_page_model_missing">No translation model selected. Tap the top-right corner to choose one.</string>
   <string name="translator_page_char_count">%1$d characters</string>
+  <plurals name="translator_page_char_count_quantity">
+    <item quantity="one">%1$d character</item>
+    <item quantity="other">%1$d characters</item>
+  </plurals>
   <string name="translator_page_clear_input">Clear input</string>
   <string name="translator_page_paste">Paste</string>
   <string name="translator_page_use_as_input">Use as input</string>
@@ -3143,4 +3185,84 @@
   <string name="setting_display_page_chat_scroll_mode_desc">Keep your message at the top, or scroll along with the reply</string>
   <string name="setting_display_page_chat_scroll_mode_pin">Pin my message</string>
   <string name="setting_display_page_chat_scroll_mode_follow">Follow reply</string>
+
+  <!-- Provider, model and assistant resolution failures shown in the chat error card -->
+  <string name="error_no_chat_model_selected">No chat model selected. Pick one in Settings → Default models, or send /model in Telegram.</string>
+  <string name="error_model_provider_missing">Selected model "%1$s" has no matching provider. Pick a different model in Settings or with /model.</string>
+  <string name="error_provider_disabled">Provider "%1$s" is disabled — refusing to send. Re-enable it in Settings → Providers, or pick a different model with /model.</string>
+  <string name="error_compression_model_unavailable">No enabled provider is available for compression. Set a different model under "Compress Model" in Settings.</string>
+  <string name="error_provider_not_found">Provider not found</string>
+  <string name="error_provider_disabled_compression">Provider "%1$s" is disabled — cannot compress. Re-enable it in Settings → Providers, or set a different compression model.</string>
+  <string name="error_compressed_summary_failed">Failed to generate the compressed summary</string>
+  <string name="error_image_model_not_selected">No image model selected. Pick one in Settings → Models.</string>
+  <string name="error_unknown">Unknown error</string>
+
+  <!-- Clipboard, links, updates, files -->
+  <string name="error_clipboard_write_failed">Couldn\'t write to the clipboard</string>
+  <string name="error_open_url_failed">Couldn\'t open the link: %1$s</string>
+  <string name="error_update_failed">Couldn\'t install the update</string>
+  <string name="error_export_failed">Export failed: %1$s</string>
+  <string name="error_import_failed">Import failed: %1$s</string>
+  <string name="error_crop_failed">Couldn\'t crop the image: %1$s</string>
+  <string name="error_invalid_font_file">Invalid font file</string>
+  <string name="error_backup_restore_failed">Backup restore failed. Your existing data is untouched — import the backup again.</string>
+  <string name="error_cherry_studio_no_providers">No importable providers found in this Cherry Studio backup</string>
+  <string name="provider_account_imported">Service account imported</string>
+  <string name="provider_account_import_failed">Couldn\'t import: %1$s</string>
+
+  <!-- Workspace file and terminal errors -->
+  <string name="workspace_error_create_document">Couldn\'t create the destination file</string>
+  <string name="workspace_error_open_document">Couldn\'t open the destination file</string>
+  <string name="workspace_error_export_failed">Export failed</string>
+  <string name="workspace_error_export_file_failed">Couldn\'t export the file</string>
+  <string name="workspace_error_export_folder_failed">Couldn\'t export the folder</string>
+  <string name="workspace_error_export_item">%1$s: %2$s</string>
+  <string name="workspace_error_export_summary">Exported %1$d of %2$d files</string>
+  <string name="workspace_error_export_failed_detail">Export failed: %1$s</string>
+  <string name="workspace_error_load_files">Couldn\'t load workspace files</string>
+  <string name="workspace_error_delete_failed">Delete failed</string>
+  <string name="workspace_error_import_file_failed">Import failed</string>
+  <string name="workspace_error_rootfs_install_failed">Rootfs installation failed</string>
+  <string name="workspace_error_command_failed">Command failed</string>
+  <string name="workspace_error_read_file_failed">Couldn\'t read the file</string>
+  <string name="workspace_error_save_failed">Couldn\'t save</string>
+  <string name="workspace_file_editor_saved">Saved</string>
+  <string name="workspace_file_editor_source">Source</string>
+  <string name="workspace_file_editor_preview">Preview</string>
+  <string name="workspace_detail_export_result_title">Export results</string>
+  <string name="workspace_detail_cancel_selection">Cancel selection</string>
+  <string name="workspace_detail_select_all">Select all</string>
+  <string name="workspace_detail_deselect_all">Deselect all</string>
+  <string name="workspace_detail_export_selected">Export (%1$d)</string>
+  <string name="workspace_detail_exporting_progress">Exporting %1$d/%2$d</string>
+  <string name="workspace_detail_select_file">Select file</string>
+
+  <!-- MCP OAuth flow -->
+  <string name="mcp_oauth_required">Authorization required</string>
+  <string name="mcp_oauth_authorize">Authorize</string>
+  <string name="mcp_oauth_pending">Waiting for you to finish in the browser…</string>
+  <string name="mcp_oauth_cancel">Cancel authorization</string>
+
+  <string name="common_enable">Enable</string>
+  <string name="setting_provider_page_added">Added</string>
+  <string name="setting_page_qq_group_copied">Group number copied</string>
+
+  <!-- Notification channels and bodies -->
+  <string name="notification_channel_scheduled_jobs">Scheduled jobs</string>
+  <string name="notification_channel_telegram_bot">Telegram bot</string>
+  <string name="notification_channel_telegram_errors">Telegram bot errors</string>
+  <string name="notification_channel_media_playback">Media playback</string>
+  <string name="notification_channel_media_playback_desc">Shows media playback controls</string>
+  <string name="notification_channel_autonomous_run">Autonomous run recovery</string>
+  <string name="notification_scheduled_job_failed_title">Scheduled job failed</string>
+  <string name="notification_scheduled_job_failed_text">%1$s: %2$s</string>
+  <string name="notification_telegram_listening_title">Telegram bot listening</string>
+  <string name="notification_telegram_routing_body">Routing inbound messages to RikkaHub</string>
+  <string name="notification_telegram_rejected_sender">Rejected sender %1$s (chat %2$s). Add it to the whitelist if that was you.</string>
+  <string name="notification_telegram_disabled_title">Telegram bot disabled</string>
+  <string name="notification_telegram_token_rejected">Token rejected (HTTP %1$d). Set a new token in Settings → Telegram bot.</string>
+  <string name="notification_telegram_token_rejected_long">Telegram returned %1$d: %2$s. The bot has been disabled to stop retrying. Set a new token in Settings → Telegram bot, then re-enable it.</string>
+  <string name="notification_autonomous_run_interrupted_one">An autonomous run was interrupted</string>
+  <string name="notification_autonomous_run_interrupted_many">%1$d autonomous runs were interrupted</string>
+  <string name="notification_autonomous_run_interrupted_text">The app was killed mid-run (%1$s). If this keeps happening, check the battery whitelist and foreground service settings.</string>
 </resources>

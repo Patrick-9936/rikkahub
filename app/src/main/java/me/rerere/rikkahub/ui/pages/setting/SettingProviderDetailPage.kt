@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -49,7 +48,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
+import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
@@ -78,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
 import me.rerere.ui.toast.ToastType
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
@@ -131,6 +134,7 @@ import me.rerere.rikkahub.ui.components.ui.SiliconFlowPowerByIcon
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
 import me.rerere.rikkahub.ui.components.ui.cardGroupItemShape
+import me.rerere.rikkahub.ui.theme.LocalListItemStyle
 import me.rerere.rikkahub.ui.components.ui.longPressReorder
 import me.rerere.rikkahub.ui.components.ui.rememberShareSheetState
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -848,7 +852,7 @@ private fun AddModelButton(
     if (dialogState.isEditing) {
         dialogState.currentState?.let { modelState ->
             val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-            ModalBottomSheet(
+            GlassModalBottomSheet(
                 onDismissRequest = {
                     dialogState.dismiss()
                 },
@@ -932,7 +936,7 @@ private fun ModelPicker(
 ) {
     var showModal by remember { mutableStateOf(false) }
     if (showModal) {
-        ModalBottomSheet(
+        GlassModalBottomSheet(
             onDismissRequest = { showModal = false },
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         ) {
@@ -1024,9 +1028,20 @@ private fun ModelPicker(
                     contentPadding = PaddingValues(8.dp),
                 ) {
                     itemsIndexed(filteredModels) { index, it ->
+                        val rowShape = cardGroupItemShape(index, filteredModels.size, LocalListItemStyle.current)
+                        val rowColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        val policy = rememberPanelPolicy()
                         Surface(
-                            shape = cardGroupItemShape(index, filteredModels.size),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = rowShape,
+                            modifier = Modifier.glassSurfaceFor(
+                                target = GlassTarget.CARD,
+                                shape = rowShape,
+                                policy = policy,
+                                containerColor = rowColor,
+                                // 行之间本来就有 2dp 缝，每行都画一整圈亮边会变成一叠横线
+                                edges = false,
+                            ),
+                            color = policy.containerColorFor(GlassTarget.CARD, rowColor),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1303,7 +1318,7 @@ private fun ModelCard(
     if (dialogState.isEditing) {
         dialogState.currentState?.let { editingModel ->
             val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-            ModalBottomSheet(
+            GlassModalBottomSheet(
                 onDismissRequest = {
                     dialogState.dismiss()
                 },
@@ -1382,7 +1397,7 @@ private fun ModelCard(
     Card(
         onClick = { dialogState.open(model.copy()) },
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = scaledCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = CustomColors.listItemColors.containerColor
         ),
@@ -1544,7 +1559,7 @@ private fun ProviderOverrideSettings(
         if (providerOverride != null) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = scaledCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Column(
@@ -1606,7 +1621,7 @@ private fun ProviderOverrideSettings(
         // Provider configuration modal
         val currentEditingProvider = editingProvider
         if (showProviderConfig && currentEditingProvider != null) {
-            ModalBottomSheet(
+            GlassModalBottomSheet(
                 onDismissRequest = {
                     showProviderConfig = false
                     editingProvider = null

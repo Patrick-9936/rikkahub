@@ -47,6 +47,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
 import me.rerere.rikkahub.data.datastore.ListItemStyle
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
+import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.modifier.hapticPress
 import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
@@ -54,7 +57,8 @@ import me.rerere.rikkahub.ui.theme.scaledCorner
 import me.rerere.rikkahub.ui.theme.LocalListItemStyle
 
 private val CardGroupCorner = 20.dp
-private val CardGroupItemSpacing = 2.dp
+private const val CARD_GAP_DP = 2f
+private const val SEPARATED_GAP_DP = 10f
 private val CardGroupInnerCorner = 4.dp
 
 private data class CardGroupItem(
@@ -188,32 +192,69 @@ private fun AppearanceSwitch(
     )
 }
 
-// 分组里第 index 项的形状，给不方便走 CardGroup 的列表（比如可拖拽排序的）用
+// 分组里第 index 项的形状，给不方便走 CardGroup 的列表（比如可拖拽排序的）用。
+// style 没有默认值：以前默认 CARDS，七个列表忘了传就永远按卡片画，FLAT 和 CARDS 长得一模一样。
+// 现在漏传是编译错误，样式改一处就全跟着变。
 @Composable
 fun cardGroupItemShape(
     index: Int,
     count: Int,
-    style: ListItemStyle = ListItemStyle.CARDS,
+    style: ListItemStyle,
 ): Shape {
     // 圆角倍率跟着外观设置走：这一组列表就是设置页本身，用户拖圆角滑块时
     // 盯着看的正是它们，写死 20.dp 会让滑块看起来毫无作用
     val corner = scaledCorner(CardGroupCorner)
     val inner = scaledCorner(CardGroupInnerCorner)
-    // 分离式/平铺式里每项都是独立整块，不再拼成一张卡
-    if (style != ListItemStyle.CARDS) {
-        return RoundedCornerShape(corner)
-    }
-    val top = if (index == 0) corner else inner
-    val bottom = if (index == count - 1) corner else inner
-    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+    val geometry = cardGroupItemGeometry(style, index, count, corner.value, inner.value)
+    return RoundedCornerShape(
+        topStart = geometry.topDp.dp,
+        topEnd = geometry.topDp.dp,
+        bottomStart = geometry.bottomDp.dp,
+        bottomEnd = geometry.bottomDp.dp,
+    )
 }
 
-/** 相邻两项之间的空隙：拼成一张卡时贴在一起，分开时留出呼吸位置 */
-private fun listItemSpacing(style: ListItemStyle): Dp = when (style) {
-    ListItemStyle.CARDS -> CardGroupItemSpacing
-    ListItemStyle.FLAT -> 2.dp
-    ListItemStyle.SEPARATED -> 10.dp
+/**
+ * 一项在组里的几何：上下圆角 + 与下一项之间的空隙，单位是 dp。
+ *
+ * 纯数据、不读 Compose，单测能直接断言三种样式的差别：
+ * - [ListItemStyle.CARDS] 拼成一张卡：首尾圆到外沿、中间只留 4dp 内角、2dp 缝；
+ * - [ListItemStyle.FLAT] 一整块平板：全直角、零缝，行与行只靠内容分开；
+ * - [ListItemStyle.SEPARATED] 每项独立：四角都圆、10dp 呼吸。
+ *
+ * 之前 FLAT 和 CARDS 的间距都是 2dp、形状分支也走同一条（非 CARDS 就整块圆角），
+ * 所以切到 FLAT 什么都不变——「列表样式」看起来像死设置。
+ */
+internal data class CardGroupItemGeometry(
+    val topDp: Float,
+    val bottomDp: Float,
+    val gapDp: Float,
+)
+
+internal fun cardGroupItemGeometry(
+    style: ListItemStyle,
+    index: Int,
+    count: Int,
+    outerCornerDp: Float,
+    innerCornerDp: Float,
+): CardGroupItemGeometry = when (style) {
+    ListItemStyle.CARDS -> CardGroupItemGeometry(
+        topDp = if (index == 0) outerCornerDp else innerCornerDp,
+        bottomDp = if (index == count - 1) outerCornerDp else innerCornerDp,
+        gapDp = CARD_GAP_DP,
+    )
+
+    ListItemStyle.FLAT -> CardGroupItemGeometry(topDp = 0f, bottomDp = 0f, gapDp = 0f)
+    ListItemStyle.SEPARATED -> CardGroupItemGeometry(
+        topDp = outerCornerDp,
+        bottomDp = outerCornerDp,
+        gapDp = SEPARATED_GAP_DP,
+    )
 }
+
+/** 相邻两项之间的空隙由 [cardGroupItemGeometry] 给出，这里只负责换算成 Dp */
+private fun listItemSpacing(style: ListItemStyle): Dp =
+    cardGroupItemGeometry(style, index = 0, count = 0, outerCornerDp = 0f, innerCornerDp = 0f).gapDp.dp
 
 // 列表项开头带圆形底色的图标
 @Composable
@@ -276,10 +317,21 @@ private fun CardGroupFormItem(
     index: Int,
     style: ListItemStyle,
 ) {
+    val shape = cardGroupItemShape(index, count, style)
+    // 卡片属于 CARD：SURFACES 及以上才有玻璃，默认 BARS 时这段完全不介入
+    val policy = rememberGlassPolicy()
     Surface(
-        modifier = item.modifier.fillMaxWidth(),
-        shape = cardGroupItemShape(index, count, style),
-        color = CustomColors.listItemColors.containerColor,
+        modifier = item.modifier
+            .fillMaxWidth()
+            .glassSurfaceFor(
+                target = GlassTarget.CARD,
+                shape = shape,
+                policy = policy,
+                containerColor = CustomColors.listItemColors.containerColor,
+                edges = hasOuterEdges(index, count, style),
+            ),
+        shape = shape,
+        color = policy.containerColorFor(GlassTarget.CARD, CustomColors.listItemColors.containerColor),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -315,6 +367,16 @@ private fun CardGroupFormItem(
     }
 }
 
+/**
+ * 这一行是不是整组的「外沿」：拼成一张卡（CARDS）或者一整块平板（FLAT）时，
+ * 只有首尾行画亮边，中间行只铺底色；否则每行四边都带 1dp 亮圈，
+ * 零/2dp 的缝会变成一叠横线。SEPARATED 每项独立，四边都要。
+ */
+private fun hasOuterEdges(index: Int, count: Int, style: ListItemStyle): Boolean = when (style) {
+    ListItemStyle.CARDS, ListItemStyle.FLAT -> index == 0 || index == count - 1
+    ListItemStyle.SEPARATED -> true
+}
+
 @Composable
 private fun CardGroupListItem(
     item: CardGroupItem,
@@ -322,37 +384,46 @@ private fun CardGroupListItem(
     index: Int,
     style: ListItemStyle,
 ) {
-    val isFirst = index == 0
-    val isLast = index == count - 1
-
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    // 分离式每项独立成块，首尾/按压都不再张开圆角
+    // 几何统一由 cardGroupItemGeometry 决定：FLAT 是直角整块，CARDS 首尾圆中间方
     val corner = scaledCorner(CardGroupCorner)
     val inner = scaledCorner(CardGroupInnerCorner)
+    val geometry = cardGroupItemGeometry(style, index, count, corner.value, inner.value)
     val expandsOnPress = style == ListItemStyle.CARDS
+    // 只有拼成一张卡时，按下的那一行才把内角张开成外角；FLAT/SEPARATED 不动
     val topCorner by animateDpAsState(
-        targetValue = if (expandsOnPress && (isPressed || count == 1 || isFirst)) corner else if (expandsOnPress) inner else corner,
+        targetValue = if (expandsOnPress && isPressed) corner else geometry.topDp.dp,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
     )
     val bottomCorner by animateDpAsState(
-        targetValue = if (expandsOnPress && (isPressed || count == 1 || isLast)) corner else if (expandsOnPress) inner else corner,
+        targetValue = if (expandsOnPress && isPressed) corner else geometry.bottomDp.dp,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
     )
+
+    val itemShape = RoundedCornerShape(
+        topStart = topCorner,
+        topEnd = topCorner,
+        bottomStart = bottomCorner,
+        bottomEnd = bottomCorner,
+    )
+    val policy = rememberGlassPolicy()
+    val baseColors = item.colors ?: CustomColors.listItemColors
 
     ListItem(
         headlineContent = item.headlineContent ?: {},
         modifier = item.modifier
             .fillMaxWidth()
-            .clip(
-                RoundedCornerShape(
-                    topStart = topCorner,
-                    topEnd = topCorner,
-                    bottomStart = bottomCorner,
-                    bottomEnd = bottomCorner,
-                )
+            // 玻璃画在 clip 之前：底色 + 亮边要铺满整行，再由 clip 收成圆角
+            .glassSurfaceFor(
+                target = GlassTarget.CARD,
+                shape = itemShape,
+                policy = policy,
+                containerColor = baseColors.containerColor,
+                edges = hasOuterEdges(index, count, style),
             )
+            .clip(itemShape)
             .then(
                 if (item.onClick != null) {
                     Modifier
@@ -369,7 +440,12 @@ private fun CardGroupListItem(
         supportingContent = item.supportingContent,
         leadingContent = item.leadingContent,
         trailingContent = item.trailingContent,
-        colors = item.colors ?: CustomColors.listItemColors,
+        // ListItem 自己会铺一层不透明底色，玻璃开着时必须让出来，否则效果被实色盖死
+        colors = if (policy.isActiveFor(GlassTarget.CARD)) {
+            baseColors.copy(containerColor = Color.Transparent)
+        } else {
+            baseColors
+        },
     )
 }
 

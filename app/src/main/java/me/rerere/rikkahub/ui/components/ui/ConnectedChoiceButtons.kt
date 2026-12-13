@@ -35,6 +35,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEachIndexed
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
+import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
 import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 
 // 连接式单选按钮组，选中项更宽；选项不多（两到四个）时用来代替下拉框
@@ -101,6 +104,9 @@ private fun <T> ConnectedButtons(
 ) {
     // 分段按钮是设置页里改得最频繁的控件，拨一下要有一下
     val haptics = rememberAppearanceHaptics()
+    // 属于 BUTTON：SURFACES 及以上才上玻璃。形状直接取 M3 解析好的那个，
+    // 保证玻璃的圆角和按钮本身完全重合；玻璃关着时这里原样返回，一点不变
+    val policy = rememberGlassPolicy()
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -111,6 +117,11 @@ private fun <T> ConnectedButtons(
                 targetValue = if (selected && growSelected) 1.3f else 1f,
                 animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
             )
+            val shapes = when (index) {
+                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+            }
             ToggleButton(
                 checked = selected,
                 onCheckedChange = {
@@ -120,13 +131,18 @@ private fun <T> ConnectedButtons(
                 modifier = Modifier
                     .weight(weight)
                     .heightIn(min = minHeight)
-                    .semantics { this.role = role },
-                shapes = when (index) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                },
-                colors = ToggleButtonDefaults.colors(containerColor = containerColor),
+                    .semantics { this.role = role }
+                    .glassSurfaceFor(
+                        target = GlassTarget.BUTTON,
+                        shape = shapes.shape,
+                        policy = policy,
+                        containerColor = containerColor,
+                        edges = false,
+                    ),
+                shapes = shapes,
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = policy.containerColorFor(GlassTarget.BUTTON, containerColor),
+                ),
                 contentPadding = PaddingValues(horizontal = 8.dp),
             ) {
                 content(option, selected)

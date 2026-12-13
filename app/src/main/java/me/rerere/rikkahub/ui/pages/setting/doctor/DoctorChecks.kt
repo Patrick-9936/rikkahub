@@ -1149,7 +1149,11 @@ class DoctorChecks(
                     val rows = perfMap.values.sortedByDescending { it.sampledAtMs }
                     val detail = rows.joinToString("\n") { s ->
                         val spec = if (s.specDecodingEngaged) context.getString(R.string.doctor_detail_mtp_on) else ""
-                        context.getString(R.string.doctor_detail_model_rates_row, s.modelId, "%.1f".format(s.prefillTps).toFloat(), "%.1f".format(s.decodeTps).toFloat(), spec)
+                        // The resource already formats both rates with %2$.1f / %3$.1f, and Android
+                        // applies the app locale there. Do NOT pre-format into a String and parse it
+                        // back with toFloat(): "%.1f".format() is locale-aware, so a ru device yields
+                        // "12,3" and toFloat() throws NumberFormatException.
+                        context.getString(R.string.doctor_detail_model_rates_row, s.modelId, s.prefillTps, s.decodeTps, spec)
                     }
                     add(
                         DoctorCheck(

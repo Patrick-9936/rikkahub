@@ -23,7 +23,7 @@ import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -54,8 +54,10 @@ import me.rerere.rikkahub.data.ai.mcp.McpStatus
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
+import me.rerere.rikkahub.utils.mirrorForRtl
 import me.rerere.ui.components.ToggleSurface
 import org.koin.compose.koinInject
+import java.text.NumberFormat
 
 @Composable
 fun McpPickerButton(
@@ -99,7 +101,8 @@ fun McpPickerButton(
                                 Badge(
                                     containerColor = MaterialTheme.colorScheme.tertiaryContainer
                                 ) {
-                                    Text(text = enabledServers.size.toString())
+                                    // 千位分隔符跟随语言：en 1,234 / ru 1 234
+                                    Text(text = NumberFormat.getIntegerInstance().format(enabledServers.size))
                                 }
                             }
                         }
@@ -115,7 +118,7 @@ fun McpPickerButton(
         }
     }
     if (showMcpPicker) {
-        ModalBottomSheet(
+        GlassModalBottomSheet(
             onDismissRequest = { showMcpPicker = false },
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
         ) {
@@ -222,7 +225,11 @@ internal fun McpPickerPage(
             title = stringResource(R.string.mcp_picker_title),
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(HugeIcons.ArrowLeft01, contentDescription = stringResource(R.string.back))
+                    Icon(
+                        HugeIcons.ArrowLeft01,
+                        contentDescription = stringResource(R.string.back),
+                        modifier = Modifier.mirrorForRtl(),
+                    )
                 }
             },
         )

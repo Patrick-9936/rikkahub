@@ -17,6 +17,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.agentrun.AgentRunKind
 import me.rerere.rikkahub.data.agentrun.AgentRunRepository
 import me.rerere.rikkahub.data.agentrun.AgentRunStatus
@@ -408,12 +409,17 @@ class CronJobWorker(
         val nm = ctx.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(NotificationChannel(
-                CHANNEL_ID, "Scheduled jobs", NotificationManager.IMPORTANCE_DEFAULT))
+                CHANNEL_ID, ctx.getString(R.string.notification_channel_scheduled_jobs),
+                NotificationManager.IMPORTANCE_DEFAULT))
         }
         val builder = NotificationCompat.Builder(ctx, CHANNEL_ID)
-            .setContentTitle("Scheduled job failed")
-            .setContentText("$jobName: $errorMessage")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$jobName: $errorMessage"))
+            .setContentTitle(ctx.getString(R.string.notification_scheduled_job_failed_title))
+            .setContentText(ctx.getString(R.string.notification_scheduled_job_failed_text, jobName, errorMessage))
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    ctx.getString(R.string.notification_scheduled_job_failed_text, jobName, errorMessage)
+                )
+            )
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setAutoCancel(true)
         try {

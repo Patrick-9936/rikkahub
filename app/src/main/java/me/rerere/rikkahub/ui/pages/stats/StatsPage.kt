@@ -70,8 +70,9 @@ import me.rerere.rikkahub.ui.theme.LocalMotionScale
 import me.rerere.rikkahub.utils.plus
 import me.rerere.ui.components.motion.ShimmerSkeleton
 import org.koin.androidx.compose.koinViewModel
-import java.math.BigDecimal
 import java.math.RoundingMode
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -321,7 +322,8 @@ private fun ChatHeatmap(requestsPerDay: Map<LocalDate, Int>) {
                         if (labelDate != null) {
                             Text(
                                 text = if (labelDate.monthValue == 1) {
-                                    labelDate.year.toString()
+                                    // 年份也走同一套数字格式，ar 下才不会是 ASCII 数字
+                                    compactNumber("0").format(labelDate.year.toLong())
                                 } else {
                                     labelDate.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
                                 },
@@ -600,7 +602,18 @@ private fun UsageColumnChart(
     val yLabels = remember(axisMax, labelStyle) {
         listOf(axisMax, axisMax / 2, 0L).map { textMeasurer.measure(formatAxis(it), labelStyle) }
     }
-    val xFormatter = remember(byMonth) { DateTimeFormatter.ofPattern(if (byMonth) "yyyy-MM" else "M/d") }
+    // 月/日的先后交给 locale：en 仍是 "M/d"，ru 是 "d.MM"；按月的刻度保持 ISO 的 "yyyy-MM"
+    val xFormatter = remember(byMonth) {
+        if (byMonth) {
+            DateTimeFormatter.ofPattern("yyyy-MM")
+        } else {
+            val locale = Locale.getDefault()
+            DateTimeFormatter.ofPattern(
+                android.text.format.DateFormat.getBestDateTimePattern(locale, "Md"),
+                locale,
+            )
+        }
+    }
     val xLabels = remember(points, labelStyle) {
         val indexes = if (points.size >= 3) listOf(0, points.lastIndex / 2, points.lastIndex) else points.indices.toList()
         indexes.map { it to textMeasurer.measure(points[it].date.format(xFormatter), labelStyle) }
@@ -832,6 +845,13 @@ private fun niceCeil(value: Long): Long {
         .first { it >= value }
 }
 
+// 紧凑数字的唯一来源：小数分隔符和数字形状跟随系统语言（ru 出「2,5M」而不是「2.5M」）。
+// 刻度轴和统计卡必须共用它，否则同一张图上会出现两种分隔符。
+private fun compactNumber(pattern: String): DecimalFormat =
+    DecimalFormat(pattern, DecimalFormatSymbols.getInstance(Locale.getDefault())).apply {
+        roundingMode = RoundingMode.HALF_UP
+    }
+
 // 刻度用的紧凑数字，去掉末尾多余的 0（500K、2.5M 而不是 500.0K、2.50M）
 private fun formatAxis(count: Long): String {
     val (value, unit) = when {
@@ -840,18 +860,18 @@ private fun formatAxis(count: Long): String {
         count >= 1_000 -> count / 1_000.0 to "K"
         else -> count.toDouble() to ""
     }
-    return BigDecimal(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + unit
+    return compactNumber("0.##").format(value) + unit
 }
 
 private fun formatCount(count: Long): String = when {
-    count >= 1_000_000 -> "%.1fM".format(count / 1_000_000.0)
-    count >= 1_000 -> "%.1fK".format(count / 1_000.0)
-    else -> count.toString()
+    count >= 1_000_000 -> compactNumber("0.0").format(count / 1_000_000.0) + "M"
+    count >= 1_000 -> compactNumber("0.0").format(count / 1_000.0) + "K"
+    else -> compactNumber("0").format(count)
 }
 
 private fun formatTokens(count: Long): String = when {
-    count >= 1_000_000_000 -> "%.2fB".format(count / 1_000_000_000.0)
-    count >= 1_000_000 -> "%.2fM".format(count / 1_000_000.0)
-    count >= 1_000 -> "%.1fK".format(count / 1_000.0)
-    else -> count.toString()
+    count >= 1_000_000_000 -> compactNumber("0.00").format(count / 1_000_000_000.0) + "B"
+    count >= 1_000_000 -> compactNumber("0.00").format(count / 1_000_000.0) + "M"
+    count >= 1_000 -> compactNumber("0.0").format(count / 1_000.0) + "K"
+    else -> compactNumber("0").format(count)
 }

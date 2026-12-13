@@ -823,9 +823,12 @@ private fun ProviderConfigureGoogle(
                     privateKey = json["private_key"]?.jsonPrimitive?.contentOrNull?.ifEmpty { null } ?: provider.privateKey,
                 )
             )
-            toaster.show("Service account imported", type = ToastType.Success)
+            toaster.show(context.getString(R.string.provider_account_imported), type = ToastType.Success)
         } catch (e: Exception) {
-            toaster.show("Failed to import: ${e.message}", type = ToastType.Error)
+            toaster.show(
+                context.getString(R.string.provider_account_import_failed, e.message ?: e.toString()),
+                type = ToastType.Error,
+            )
         }
     }
     val useServiceAccount = provider.vertexAI && provider.useServiceAccount
@@ -1490,7 +1493,8 @@ private fun HuggingFaceFileRow(
                 Text(fileName, style = MaterialTheme.typography.bodyMedium)
                 Text(
                     text = String.format(
-                        java.util.Locale.US,
+                        // Display-only size readout: use the app locale so ru shows "4,2" not "4.2".
+                        java.util.Locale.getDefault(),
                         stringResource(R.string.local_llm_hf_file_size_gb_format),
                         sizeBytes / 1_000_000_000.0,
                     ),
@@ -1576,7 +1580,7 @@ private fun LlamaCppCatalogEntryCard(
 
             Text(
                 text = String.format(
-                    java.util.Locale.US,
+                    java.util.Locale.getDefault(),
                     stringResource(R.string.local_llm_catalog_size_format),
                     entry.sizeBytes / 1_000_000_000.0,
                     entry.minMemGb,
@@ -1690,7 +1694,7 @@ private fun LiteRtCatalogEntryCard(
 
             Text(
                 text = String.format(
-                    java.util.Locale.US,
+                    java.util.Locale.getDefault(),
                     stringResource(R.string.local_llm_catalog_size_format),
                     entry.sizeBytes / 1_000_000_000.0,
                     entry.minDeviceMemoryGb,

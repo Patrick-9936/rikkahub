@@ -46,6 +46,7 @@ import me.rerere.hugeicons.stroke.Sparkles
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 import me.rerere.rikkahub.ui.theme.scaledCornerShape
+import me.rerere.rikkahub.utils.mirrorForRtl
 
 /** 思考链卡片的基准圆角，实际半径由外观设置里的 `cornerScale` 换算 */
 private val ChainOfThoughtCorner = 20.dp
@@ -407,7 +408,7 @@ private class ChainOfThoughtScopeImpl(
                     Icon(
                         imageVector = HugeIcons.ArrowRight01,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(16.dp).mirrorForRtl(),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else if (hasContent) {

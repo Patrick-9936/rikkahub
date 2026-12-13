@@ -87,6 +87,9 @@ private fun isMonthFirstLocale(locale: Locale): Boolean {
         "PH", // 菲律宾
         "CA", // 加拿大(虽然魁北克可能使用日-月格式)
         "CN", // 中国
+        "TW", // 台湾 (9月20日)
+        "HK", // 香港
+        "MO", // 澳门
     )
     return monthFirstCountries.contains(locale.country)
 }
