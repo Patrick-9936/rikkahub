@@ -120,6 +120,7 @@ import me.rerere.rikkahub.data.model.ConversationCompaction
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.AssistantAffectScope
 import me.rerere.rikkahub.data.model.localFileUrls
+import me.rerere.rikkahub.data.model.isAwaitingToolApproval
 import me.rerere.rikkahub.data.model.replaceRegexes
 import me.rerere.rikkahub.data.model.toMessageNode
 import me.rerere.rikkahub.data.repository.ConversationRepository
@@ -576,6 +577,18 @@ class ChatService(
 
     init {
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
+        // 后台命令结束/被撤回的变化转给对应会话的收件箱；收件箱排在队列里，空闲时才开一轮
+        appScope.launch {
+            backgroundShellManager.noticeEvents.collect { event ->
+                when (event) {
+                    is BackgroundShellNoticeEvent.Posted ->
+                        postNotice(event.conversationId, event.key, event.notice)
+
+                    is BackgroundShellNoticeEvent.Withdrawn ->
+                        sessions[event.conversationId]?.inbox?.withdraw(event.key)
+                }
+            }
+        }
     }
 
     fun cleanup() = runCatching {
@@ -887,6 +900,15 @@ class ChatService(
         return reply
     }
 
+    /**
+     * 运行时事件（后台命令结束）进收件箱：等当前这一轮结束或在轮到模型回复前插进去。
+     * [key] 相同的事件原地替换，撤回时按它删掉还没发出的通知。
+     */
+    private fun postNotice(conversationId: Uuid, key: String, notice: UIMessagePart.Notice) {
+        getOrCreateSession(conversationId).inbox.post(key, notice)
+        dispatchInbox(conversationId)
+    }
+
     private fun dispatchInbox(conversationId: Uuid): Job? {
         val session = sessions[conversationId] ?: return null
         synchronized(session) {
@@ -895,16 +917,14 @@ class ChatService(
                     message.parts.any { it is UIMessagePart.Tool && it.isPending }
                 }) return null
             val next = session.inbox.takeNext() ?: return null
-            val queued = when (next) {
-                is InboxTurn.Message -> next.message
-                // Форк не публикует runtime-уведомления; чтобы не застрять в очереди — сбрасываем
-                InboxTurn.Notices -> {
-                    session.inbox.takeNotices()
-                    return null
+            return when (next) {
+                is InboxTurn.Message -> {
+                    session.submittingMessage = next.message
+                    sendQueuedMessage(session, next.message)
                 }
+                // 只有通知在等：通知写进对话，模型自己决定要不要回应
+                InboxTurn.Notices -> sendQueuedNotices(session)
             }
-            session.submittingMessage = queued
-            return sendQueuedMessage(session, queued)
         }
     }
 
@@ -912,6 +932,8 @@ class ChatService(
         val conversationId = session.id
         val content = queued.parts
         val answer = queued.answer
+        // 新消息开始初始化前就清掉旧回复，初始化失败或任务启动前取消也不能留下旧预览
+        session.replyMessageId.value = null
         val job = launchGenerationJob(
             conversationId = conversationId,
             keepAliveInBackground = answer,
@@ -987,6 +1009,49 @@ class ChatService(
         // A fresh main generation makes any in-flight title/suggestion request for this
         // conversation redundant, and letting it keep running alongside the new request just
         // adds a second concurrent connection to the same server (see AuxJobRegistry kdoc).
+        auxJobs.cancelAll(conversationId)
+        session.setJob(job)
+        return job
+    }
+
+    /**
+     * 只有通知在等时单独开一轮：通知存成一个 user 节点，模型的回复是它的下一个节点。
+     * 存成节点而不是塞进回复，重新生成和分支才有和普通消息一样的行为。
+     */
+    private fun sendQueuedNotices(session: ConversationSession): Job {
+        val conversationId = session.id
+        // 新一轮开始时清掉旧回复，通知这一轮还没有输出时悬浮窗不显示上一轮的预览
+        session.replyMessageId.value = null
+        val job = launchGenerationJob(conversationId = conversationId) {
+            try {
+                ensureHydrated(conversationId)
+                // 会话可能刚被删除：内存里是空的、库里也没有时把通知丢掉，不能凭通知新建对话
+                if (session.state.value.messageNodes.isEmpty() &&
+                    conversationRepo.getConversationById(conversationId) == null
+                ) {
+                    session.inbox.takeNotices()
+                    return@launchGenerationJob
+                }
+                // 加载挂起期间可能已经进入审批暂停：审批后这一轮会自己取走通知
+                if (session.state.value.isAwaitingToolApproval) return@launchGenerationJob
+                val notices = session.inbox.takeNotices()
+                if (notices.isEmpty()) return@launchGenerationJob
+                val current = session.state.value
+                val withNotices = current.copy(
+                    messageNodes = current.messageNodes + UIMessage(
+                        role = MessageRole.USER,
+                        parts = notices,
+                    ).toMessageNode(),
+                )
+                saveConversation(conversationId, withNotices)
+                handleMessageComplete(conversationId)
+                _generationDoneFlow.emit(conversationId)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                session.inbox.pause()
+                addError(e, conversationId, title = context.getString(R.string.error_title_generation))
+            }
+        }
         auxJobs.cancelAll(conversationId)
         session.setJob(job)
         return job
@@ -1656,10 +1721,17 @@ class ChatService(
             } else {
                 compactedMessageView!!.messages
             }
+            // 接着上一条助手消息写时（审批后继续、重新生成）就是它；否则等第一次输出再填，
+            // 悬浮窗靠这个 id 找到正在写的这一条
+            session.replyMessageId.value = messagesForGeneration.lastOrNull()
+                ?.takeIf { it.role == MessageRole.ASSISTANT }
+                ?.id
             generationLoop.generateText(
                 settings = settings,
                 model = model,
                 processingStatus = session.processingStatus,
+                // 后台命令结束这类运行时事件：轮到模型回复前写进助手消息，不用等这一轮结束
+                takePendingParts = session.inbox::takeNotices,
                 // Read once per call so the surface that wrote the addendum (Telegram bot,
                 // anything else) gets its runtime context into the system prompt without
                 // having to plumb a parameter all the way through sendMessage. Returns null
@@ -1912,6 +1984,10 @@ class ChatService(
             }.collect { chunk ->
                 when (chunk) {
                     is GenerationChunk.Messages -> {
+                        // 这一轮正在写的助手消息；重新生成较早的消息时它不在末尾，只能按 id 找
+                        chunk.messages.lastOrNull()
+                            ?.takeIf { it.role == MessageRole.ASSISTANT }
+                            ?.let { session.replyMessageId.value = it.id }
                         val currentConversation = getConversationFlow(conversationId).value
                         val updatedConversation = if (compactedMessageView?.compaction != null) {
                             ContextCompactionView.mergeGeneratedMessages(

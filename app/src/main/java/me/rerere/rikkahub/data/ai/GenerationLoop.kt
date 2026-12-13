@@ -106,6 +106,9 @@ class GenerationLoop(
         // со следующего хода.
         maxSteps: Int = ToolRuntimeLimits.maxToolSteps,
         processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
+        // 轮次进行中到达的运行时事件（后台命令结束这类通知）。轮到模型回复前写进助手消息，
+        // 取出后调用方不再返回同一批。
+        takePendingParts: suspend () -> List<UIMessagePart> = { emptyList() },
         // Вызывается после записи результатов тулов и до сборки следующего запроса. Может вернуть
         // сжатую историю запроса; возвращённый список живёт только внутри хода и не заменяет
         // мессаги беседы.
@@ -167,6 +170,8 @@ class GenerationLoop(
         suspend fun publish(messages: List<UIMessage>) = emit(GenerationChunk.Messages(messages))
 
         val hooks = object : AgentHooks {
+            override suspend fun pendingParts(): List<UIMessagePart> = takePendingParts()
+
             override suspend fun prepareStep(stepMessages: List<UIMessage>): StepRequest {
                 // На первом шаге ассистентской мессаги ещё нет: upstream кладёт в конец историю,
                 // а новую мессагу создаёт сам. На resume последняя мессага приходит как текущая.
