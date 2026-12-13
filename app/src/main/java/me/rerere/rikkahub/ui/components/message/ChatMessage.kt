@@ -90,11 +90,14 @@ import me.rerere.rikkahub.ui.components.ui.ChainOfThought
 import me.rerere.rikkahub.ui.components.ui.Favicon
 import me.rerere.rikkahub.ui.components.ui.FaviconRow
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.modifier.HapticKind
+import me.rerere.rikkahub.ui.modifier.hapticPress
 import me.rerere.rikkahub.ui.modifier.shimmer
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalWorkspaceId
 import me.rerere.rikkahub.ui.theme.LocalChatFontFamily
 import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
+import me.rerere.rikkahub.ui.theme.scaledCorner
 import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.rikkahub.utils.openUrl
 import me.rerere.rikkahub.utils.urlDecode
@@ -242,7 +245,7 @@ fun ChatMessage(
                 fadeOut(motionScheme.fastEffectsSpec())
         ) {
             Column(
-                modifier = Modifier.animateContentSize()
+                modifier = Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
             ) {
                 ChatMessageActionButtons(
                     message = actionMessage,
@@ -394,7 +397,7 @@ private fun MessagePartsBlock(
                         maxOf(COLLAPSED_VISIBLE_STEPS, block.steps.size - firstPendingIndex)
                     }
                     ChainOfThought(
-                        modifier = Modifier.animateContentSize(),
+                        modifier = Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
                         steps = block.steps,
                         collapsedVisibleCount = collapsedVisibleCount,
                         collapsedAdaptiveWidth = isReasoningOnlyBlock,
@@ -468,7 +471,7 @@ private fun MessagePartsBlock(
                                     // 用户气泡不占满整行，和助手的回复错开
                                     modifier = Modifier
                                         .padding(start = 24.dp)
-                                        .animateContentSize(),
+                                        .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
                                 ) {
                                     MarkdownBlock(
                                         content = part.text.replaceRegexes(
@@ -501,7 +504,7 @@ private fun MessagePartsBlock(
                                                 ChatMessageBubble(
                                                     role = role,
                                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity),
-                                                    modifier = Modifier.animateContentSize(),
+                                                    modifier = Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
                                                 ) {
                                                     MarkdownBlock(
                                                         content = paragraph,
@@ -522,7 +525,7 @@ private fun MessagePartsBlock(
                                         streaming = streamingText,
                                         onClickCitation = handleClickCitation,
                                         modifier = Modifier
-                                            .animateContentSize()
+                                            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
                                     )
                                 }
                             }
@@ -637,11 +640,14 @@ private fun ChatMessageBubble(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressProgress by animatePressProgress(interactionSource)
-    val corner = lerp(BubbleCorner, BubblePressedCorner, pressProgress)
+    // 气泡的 24dp 是设计常量，乘外观倍率；按下时收到 12dp 的手感保留
+    val baseCorner = scaledCorner(BubbleCorner)
+    val tailCorner = scaledCorner(BubbleTailCorner)
+    val corner = lerp(baseCorner, scaledCorner(BubblePressedCorner), pressProgress)
     val shape = if (role == MessageRole.USER) {
-        RoundedCornerShape(topStart = corner, topEnd = BubbleTailCorner, bottomEnd = corner, bottomStart = corner)
+        RoundedCornerShape(topStart = corner, topEnd = tailCorner, bottomEnd = corner, bottomStart = corner)
     } else {
-        RoundedCornerShape(topStart = BubbleTailCorner, topEnd = corner, bottomEnd = corner, bottomStart = corner)
+        RoundedCornerShape(topStart = tailCorner, topEnd = corner, bottomEnd = corner, bottomStart = corner)
     }
     val contentColor = contentColorFor(color)
     Box(
@@ -650,7 +656,10 @@ private fun ChatMessageBubble(
             .background(color)
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(interactionSource = interactionSource, indication = ripple(), onClick = onClick)
+                    Modifier
+                        // 点气泡进编辑：有后果，用 Major 档
+                        .hapticPress(interactionSource, HapticKind.Confirm)
+                        .clickable(interactionSource = interactionSource, indication = ripple(), onClick = onClick)
                 } else {
                     Modifier
                 },

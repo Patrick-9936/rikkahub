@@ -109,6 +109,7 @@ import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionContext
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionItem
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionList
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionProvider
+import me.rerere.rikkahub.ui.components.glass.glassDropShadow
 import me.rerere.rikkahub.ui.components.ui.KeepScreenOn
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionManager
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionRecordAudio
@@ -117,7 +118,9 @@ import me.rerere.rikkahub.ui.context.LocalASRState
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.ChatInputState
+import me.rerere.rikkahub.ui.modifier.HapticKind
 import me.rerere.rikkahub.ui.modifier.springyPress
+import me.rerere.rikkahub.ui.theme.LocalAppearance
 import me.rerere.rikkahub.ui.theme.LocalLiquidGlassBackdrop
 import me.rerere.rikkahub.utils.SoundEffectPlayer
 import org.koin.compose.koinInject
@@ -155,6 +158,7 @@ fun ChatInput(
 ) {
     val toaster = LocalToaster.current
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val glassLevel = LocalAppearance.current.glassLevel
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -215,14 +219,17 @@ fun ChatInput(
         }
     }
 
-    // 底部渐变遮罩：从输入区顶部一直过渡到屏幕底部（键盘弹出时到键盘上沿），避免消息透到系统导航栏
+    // 底部渐变遮罩：从输入区顶部一直过渡到屏幕底部（键盘弹出时到键盘上沿），避免消息透到系统导航栏。
+    // 玻璃开着时把终点收到 0.82：整块不透明的底等于把玻璃压在实色上，投影和边缘都没了；
+    // 留一点透，滚动中的消息会从输入框周围透出来，和玻璃面板的取样对得上。
     val scrimColor = MaterialTheme.colorScheme.background
+    val scrimEndAlpha = if (LocalAppearance.current.glassLevel > 0) 0.82f else 1f
     val imeInsets = WindowInsets.ime
     Surface(
         color = Color.Transparent,
         modifier = Modifier.drawWithCache {
             val brush = Brush.verticalGradient(
-                colors = listOf(scrimColor.copy(alpha = 0f), scrimColor),
+                colors = listOf(scrimColor.copy(alpha = 0f), scrimColor.copy(alpha = scrimEndAlpha)),
                 startY = 0f,
                 endY = (size.height - imeInsets.getBottom(this)).coerceAtLeast(1f),
             )
@@ -247,6 +254,8 @@ fun ChatInput(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // 投影在 clip 之外，玻璃节点自己那条被 Surface 的裁剪吃掉了
+                    .glassDropShadow(shape = containerShape, level = glassLevel)
                     .clip(containerShape)
                     .chatInputHaze(
                         hazeState = hazeState,
@@ -257,7 +266,13 @@ fun ChatInput(
                     ),
                 shape = containerShape,
                 tonalElevation = 0.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                // 玻璃开着时边框由玻璃层自己画（白色亮边 + 色散），这里再叠一条 outlineVariant
+                // 会正好盖住那道高光，看起来就又变成了普通输入框
+                border = if (glassLevel > 0) {
+                    null
+                } else {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                },
                 color = glassContainerColor(
                     displaySetting = settings.displaySetting,
                     containerColor = containerColor,
@@ -425,7 +440,8 @@ private fun SendButton(
             .size(30.dp)
             .testTag("chat_send_button")
             .clip(CircleShape)
-            .springyPress(interactionSource)
+            // 发送是有后果的动作：LIGHT 档也震（其余按钮用默认的 Press）
+            .springyPress(interactionSource, kind = HapticKind.Confirm)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,

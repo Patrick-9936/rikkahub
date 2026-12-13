@@ -7,7 +7,6 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
@@ -23,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -69,34 +67,42 @@ fun RikkahubTheme(
     }
     val amoledDarkMode by rememberAmoledDarkMode()
 
-    val colorScheme = when {
+    // 这里只算主题自己的配色，对比度不在这条分支里加：动态色、预设主题、自定义主题
+    // 各自返回一张干净的表，最后统一在 colorSchemeConverted 上收口。
+    val baseColorScheme = when {
         settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
-            // В этой версии Material3 у динамической схемы нет contrastLevel,
-            // поэтому тот же withContrast применяем поверх результата.
             if (darkTheme) {
-                dynamicDarkColorScheme(context).withContrast(appearance.contrastLevel)
+                dynamicDarkColorScheme(context)
             } else {
-                dynamicLightColorScheme(context).withContrast(appearance.contrastLevel)
+                dynamicLightColorScheme(context)
             }
         }
 
         else -> {
             val theme = findThemeById(settings.themeId, settings.customThemes)
                 ?: findPresetTheme(settings.themeId)
-            // 预设主题没有 contrast 参数，靠把描边往正文色上靠来抬对比
-            theme.getColorScheme(dark = darkTheme).withContrast(appearance.contrastLevel)
+            theme.getColorScheme(dark = darkTheme)
         }
     }
-    val colorSchemeConverted = remember(darkTheme, amoledDarkMode, colorScheme) {
-        if (darkTheme && amoledDarkMode) {
-            colorScheme.copy(
+    // 对比度必须是最后一步：AMOLED 的黑底 copy 会覆盖 background/surface，先加对比再加黑底
+    // 的话描边虽然还在，但顺序一乱就容易被后来的 copy 吃掉——这里固定成最终表的唯一出口。
+    val colorSchemeConverted = remember(
+        darkTheme,
+        amoledDarkMode,
+        baseColorScheme,
+        appearance.contrastLevel,
+    ) {
+        val amoled = if (darkTheme && amoledDarkMode) {
+            baseColorScheme.copy(
                 background = AMOLED_DARK_BACKGROUND,
                 surface = AMOLED_DARK_BACKGROUND,
             )
         } else {
-            colorScheme
+            baseColorScheme
         }
+        // 预设主题没有 contrast 参数，靠把描边/次级正文往正文色上靠来抬对比
+        amoled.withContrast(appearance.contrastLevel)
     }
     val extendColors = if (darkTheme) ExtendDarkColors else ExtendLightColors
 
@@ -173,20 +179,6 @@ fun RikkahubTheme(
         )
     }
 }
-
-/** 预设主题的对比度：描边往正文色靠，说明文字也提一档，避免整屏发灰 */
-private fun ColorScheme.withContrast(level: Float): ColorScheme =
-    if (level <= 0f) {
-        this
-    } else {
-        val t = level.coerceIn(0f, 1f)
-        copy(
-            outline = lerp(outline, onSurface, t * 0.5f),
-            outlineVariant = lerp(outlineVariant, onSurface, t * 0.5f),
-            // 只动描边的话 0..100% 之间几乎看不出变化，次级正文一起收
-            onSurfaceVariant = lerp(onSurfaceVariant, onSurface, t * 0.35f),
-        )
-    }
 
 /** 把 M3 的圆角角色按 [scale] 放大/收紧，仍返回 M3 自己的 Shape 类型 */
 private fun Shapes.scaled(scale: Float, density: Density): Shapes {

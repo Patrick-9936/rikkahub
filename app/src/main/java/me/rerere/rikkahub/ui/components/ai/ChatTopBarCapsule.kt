@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.ui.components.glass.glassDropShadow
+import me.rerere.rikkahub.ui.theme.LocalAppearance
 import me.rerere.rikkahub.ui.theme.LocalLiquidGlassBackdrop
 
 // 顶部栏按钮的浮动胶囊容器，背景效果与底部输入框保持一致；
@@ -30,6 +32,7 @@ fun ChatTopBarCapsule(
     content: @Composable RowScope.() -> Unit,
 ) {
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val glassLevel = LocalAppearance.current.glassLevel
     val backgroundAlpha by animateFloatAsState(
         targetValue = if (showBackground) 1f else 0f,
         label = "ChatTopBarCapsuleBackground",
@@ -40,6 +43,7 @@ fun ChatTopBarCapsule(
                 modifier = Modifier
                     .matchParentSize()
                     .graphicsLayer { alpha = backgroundAlpha }
+                    .glassDropShadow(shape = CircleShape, level = glassLevel)
                     .clip(CircleShape)
                     .chatInputHaze(
                         hazeState = hazeState,
@@ -49,7 +53,12 @@ fun ChatTopBarCapsule(
                         glassBackdrop = LocalLiquidGlassBackdrop.current,
                     ),
                 shape = CircleShape,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                // 玻璃自己那条亮边负责轮廓，别用 outlineVariant 盖掉它
+                border = if (glassLevel > 0) {
+                    null
+                } else {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                },
                 color = glassContainerColor(
                     displaySetting = displaySetting,
                     containerColor = containerColor,

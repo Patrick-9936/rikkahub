@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
@@ -45,6 +44,11 @@ import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.Search01
 import me.rerere.hugeicons.stroke.Sparkles
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
+
+/** 思考链卡片的基准圆角，实际半径由外观设置里的 `cornerScale` 换算 */
+private val ChainOfThoughtCorner = 20.dp
 
 /**
  * 以时间线/步骤卡片的形式展示一组思考过程。
@@ -74,6 +78,7 @@ fun <T> ChainOfThought(
     content: @Composable ChainOfThoughtScope.(T) -> Unit
 ) {
     var userExpanded by remember { mutableStateOf(false) }
+    val haptics = rememberAppearanceHaptics()
     // forceExpanded overrides the user's collapse — used when one of the steps
     // demands attention (e.g. a tool with a pending approval). Without this, on
     // 3+ pending tool calls only the last 2 rows render and the first sits
@@ -85,7 +90,7 @@ fun <T> ChainOfThought(
     Card(
         modifier = modifier,
         colors = cardColors,
-        shape = RoundedCornerShape(20.dp),
+        shape = scaledCornerShape(ChainOfThoughtCorner),
     ) {
         Column(
             modifier = Modifier
@@ -112,7 +117,10 @@ fun <T> ChainOfThought(
                             }
                         )
                         .clip(MaterialTheme.shapes.small)
-                        .clickable { userExpanded = !expanded }
+                        .clickable {
+                            haptics.toggle()
+                            userExpanded = !expanded
+                        }
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEachIndexed
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 
 // 连接式单选按钮组，选中项更宽；选项不多（两到四个）时用来代替下拉框
 @Composable
@@ -98,6 +99,8 @@ private fun <T> ConnectedButtons(
     minHeight: Dp,
     content: @Composable (option: T, selected: Boolean) -> Unit,
 ) {
+    // 分段按钮是设置页里改得最频繁的控件，拨一下要有一下
+    val haptics = rememberAppearanceHaptics()
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -110,7 +113,10 @@ private fun <T> ConnectedButtons(
             )
             ToggleButton(
                 checked = selected,
-                onCheckedChange = { onClick(option, selected) },
+                onCheckedChange = {
+                    haptics.toggle()
+                    onClick(option, selected)
+                },
                 modifier = Modifier
                     .weight(weight)
                     .heightIn(min = minHeight)

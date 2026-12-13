@@ -90,6 +90,7 @@ import me.rerere.rikkahub.ui.components.ui.AutoAIIcon
 import me.rerere.rikkahub.ui.components.ui.Tag
 import me.rerere.rikkahub.ui.components.ui.TagType
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 import me.rerere.rikkahub.ui.hooks.rememberSharedPreferenceString
 import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.utils.toDp
@@ -784,6 +785,8 @@ private fun ModelItem(
 ) {
     val navController = LocalNavController.current
     val interactionSource = remember { MutableInteractionSource() }
+    // 长按跳提供商详情：这是有后果的动作，LIGHT 档也要有手感
+    val haptics = rememberAppearanceHaptics()
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(
@@ -804,6 +807,7 @@ private fun ModelItem(
                     .combinedClickable(
                         enabled = true,
                         onLongClick = {
+                            haptics.gesture()
                             onDismiss()
                             navController.navigate(
                                 Screen.SettingProviderDetail(

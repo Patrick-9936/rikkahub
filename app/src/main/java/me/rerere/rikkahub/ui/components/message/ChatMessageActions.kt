@@ -58,6 +58,7 @@ import me.rerere.hugeicons.stroke.WebDesign01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.ui.context.LocalSettings
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 import me.rerere.rikkahub.ui.context.LocalTTSState
 import me.rerere.rikkahub.utils.copyMessageToClipboard
 import me.rerere.rikkahub.utils.extractQuotedContentAsText
@@ -227,10 +228,15 @@ internal fun ChatMessageActionButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    // 消息下方这几颗是最高频的操作入口，震动跟着外观设置走
+    val haptics = rememberAppearanceHaptics()
     // 按钮排得密，不让 48dp 的最小触控尺寸把间距撑开
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         IconButton(
-            onClick = onClick,
+            onClick = {
+                haptics.press()
+                onClick()
+            },
             shapes = IconButtonDefaults.shapes(),
             modifier = modifier.size(IconButtonDefaults.extraSmallContainerSize()),
             enabled = enabled,
@@ -305,12 +311,15 @@ fun ChatMessageActionsSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val sheetHaptics = rememberAppearanceHaptics()
             Column(
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
             ) {
                 actions.fastForEachIndexed { index, action ->
                     SegmentedListItem(
                         onClick = {
+                            // 删除在动作面板里也算有后果
+                            if (action.destructive) sheetHaptics.confirm() else sheetHaptics.press()
                             onDismissRequest()
                             action.onClick()
                         },

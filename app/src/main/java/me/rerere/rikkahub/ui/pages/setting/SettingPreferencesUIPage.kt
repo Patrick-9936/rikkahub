@@ -56,6 +56,7 @@ import me.rerere.rikkahub.data.datastore.CORNER_SCALE_RANGE
 import me.rerere.rikkahub.data.datastore.ChatFontFamily
 import me.rerere.rikkahub.data.datastore.DisplaySetting
 import me.rerere.rikkahub.data.datastore.GLASS_LEVEL_RANGE
+import me.rerere.rikkahub.data.datastore.glassLevelFromSlider
 import me.rerere.rikkahub.data.datastore.HapticsLevel
 import me.rerere.rikkahub.data.datastore.InterfaceFont
 import me.rerere.rikkahub.data.datastore.ListItemStyle
@@ -70,6 +71,7 @@ import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceButtons
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.rikkahub.ui.modifier.rememberHapticsPreview
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
 import me.rerere.rikkahub.utils.plus
@@ -84,6 +86,8 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
     val chatFontFamily = rememberChatFontFamily(displaySetting)
+    // 选震动档位时当场震一下：OFF 没反应、LIGHT/FULL 有反应，这条设置才算看得见
+    val previewHaptics = rememberHapticsPreview()
 
     fun updateDisplaySetting(setting: DisplaySetting) {
         displaySetting = setting
@@ -184,7 +188,8 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                             value = appearance.contrastLevel,
                             onValueChange = { value -> updateAppearance { it.copy(contrastLevel = value) } },
                             valueRange = 0f..1f,
-                            steps = 1,
+                            // 0/10/…/100 十档，20% 的差别在描边上看得出来
+                            steps = 9,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -239,7 +244,10 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                         ConnectedChoiceButtons(
                             options = HapticsLevel.entries,
                             selected = appearance.hapticsLevel,
-                            onSelect = { level -> updateAppearance { it.copy(hapticsLevel = level) } },
+                            onSelect = { level ->
+                                previewHaptics(level)
+                                updateAppearance { it.copy(hapticsLevel = level) }
+                            },
                         ) { option, selected ->
                             ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
                         }
@@ -273,7 +281,8 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                         Slider(
                             value = appearance.glassLevel.toFloat(),
                             onValueChange = { value ->
-                                val level = value.roundToInt()
+                                // 和 normalized() 同一套取整规则，滑块停在哪档就存哪档
+                                val level = glassLevelFromSlider(value)
                                 if (level != appearance.glassLevel) {
                                     updateAppearance { it.copy(glassLevel = level) }
                                 }

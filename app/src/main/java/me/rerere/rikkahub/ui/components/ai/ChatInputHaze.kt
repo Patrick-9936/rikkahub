@@ -21,21 +21,25 @@ import dev.chrisbanes.haze.glass.material3.material3
 import me.rerere.rikkahub.data.datastore.BackgroundEffectType
 import me.rerere.rikkahub.data.datastore.DisplaySetting
 import me.rerere.rikkahub.ui.components.glass.glassBlurRadiusDp
-import me.rerere.rikkahub.ui.components.glass.glassTintAlpha
+import me.rerere.rikkahub.ui.components.glass.glassSurfaceOverlay
 import me.rerere.rikkahub.ui.components.glass.isLiquidGlassSupported
 import me.rerere.rikkahub.ui.components.glass.liquidGlass
 import me.rerere.rikkahub.ui.theme.LocalAppearance
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 
+// 没开玻璃、只开了「模糊」时用的半径，行为和改动前一致
+private const val PlainBlurRadiusDp = 12
+
 /**
  * 输入框容器的背景效果：模糊 / 玻璃 / 液滴玻璃，未开启时原样返回。
  *
  * - `enableBlurEffect` 是模糊的开关，行为不变；
- * - 外观设置里的 `glassLevel` > 0 时换成 backdrop 的「模糊 + 折射 + 色散」单遍渲染
- *   （API 33+ 且拿到了背景快照才有效果）；
- * - 条件不满足时**不能什么都不做**：旧系统上同样要能看出玻璃开了，所以退回 haze 模糊 +
- *   半透明底色，等级决定模糊半径和透明度；
- * - 开启后容器本身需要保持半透明，底色由效果负责铺。
+ * - 外观设置里的 `glassLevel` > 0 且 API 33+ 拿到背景快照时，用 backdrop 的
+ *   「模糊 + 折射 + 色散」单遍渲染，外加手绘的描边/亮带/内阴影；
+ * - 条件不满足时**不能什么都不做**：旧系统上同样要能看出玻璃开了。那里退回 haze 模糊 +
+ *   [glassSurfaceOverlay]（底色 + 亮边 + 顶部亮带 + 色散彩边 + 内阴影），
+ *   和 API 33+ 的观感差在「没有折射」，而不是「什么都没有」；
+ * - 开启后容器本身保持透明，底色由效果自己铺（见 [glassContainerColor]）。
  */
 @Composable
 internal fun Modifier.chatInputHaze(
@@ -47,11 +51,10 @@ internal fun Modifier.chatInputHaze(
 ): Modifier {
     val appearance = LocalAppearance.current
     val glassLevel = appearance.glassLevel
-    val refraction = isLiquidGlassSupported && glassLevel > 0 && glassBackdrop != null
 
-    if (refraction) {
+    if (isLiquidGlassSupported && glassLevel > 0 && glassBackdrop != null) {
         return liquidGlass(
-            backdrop = glassBackdrop!!,
+            backdrop = glassBackdrop,
             shape = shape,
             level = glassLevel,
             containerColor = containerColor,
@@ -61,6 +64,7 @@ internal fun Modifier.chatInputHaze(
     val glassFallback = glassLevel > 0
     if (!displaySetting.enableBlurEffect && !glassFallback) return this
 
+    var modifier = this
     if (displaySetting.enableBlurEffect && displaySetting.backgroundEffectType == BackgroundEffectType.GLASS) {
         val darkMode = LocalDarkMode.current
         val baseStyle = GlassStyle.material3(
@@ -81,17 +85,26 @@ internal fun Modifier.chatInputHaze(
                 shape(shape)
             }
         }
-        return hazeGlass(
+        modifier = modifier.hazeGlass(
             input = HazeInput.Sources(hazeState),
             style = style,
         )
+    } else if (displaySetting.enableBlurEffect || glassFallback) {
+        modifier = modifier.hazeBlur(
+            input = HazeInput.Sources(hazeState),
+            style = HazeBlurStyle.Material3 {
+                blurRadius(
+                    if (glassFallback) glassBlurRadiusDp(glassLevel).dp else PlainBlurRadiusDp.dp
+                )
+            },
+        )
     }
 
-    return hazeBlur(
-        input = HazeInput.Sources(hazeState),
-        style = HazeBlurStyle.Material3 {
-            blurRadius(glassBlurRadiusDp(glassLevel).dp)
-        },
+    // 没有折射的时候，「像玻璃」全靠这一层：底色 + 亮边 + 顶部亮带 + 色散 + 内阴影
+    return modifier.glassSurfaceOverlay(
+        shape = shape,
+        level = glassLevel,
+        tintColor = containerColor,
     )
 }
 
@@ -99,7 +112,8 @@ internal fun Modifier.chatInputHaze(
  * 容器该用的底色。
  *
  * 判断条件和 [chatInputHaze] 保持一致，否则会出现「底色透明了但效果没开」的隐形容器。
- * 液态玻璃自己铺 tint，所以那里必须透明；其余情况用半透明底色，让没有折射的设备也能看出效果。
+ * 玻璃开着时底色一律透明：tint 由 [liquidGlass] / [glassSurfaceOverlay] 自己铺在模糊结果之上，
+ * 交给 Surface 再盖一层会在模糊上面糊一块实色，把效果压没。
  */
 @Composable
 internal fun glassContainerColor(
@@ -108,13 +122,11 @@ internal fun glassContainerColor(
     glassBackdrop: LayerBackdrop? = null,
 ): Color {
     val glassLevel = LocalAppearance.current.glassLevel
-    val refraction = isLiquidGlassSupported && glassLevel > 0 && glassBackdrop != null
     return when {
-        refraction -> Color.Transparent
+        // 玻璃自己的 tint 在效果层里铺，这里必须透明
+        glassLevel > 0 -> Color.Transparent
         // haze 的两条分支自己铺底（玻璃样式自带 tint，模糊直接透出取样），保持原来的透明
         displaySetting.enableBlurEffect -> Color.Transparent
-        // 只在「玻璃开着、但没有模糊效果」时用半透明底色兜底，等级越高越透
-        glassLevel > 0 -> containerColor.copy(alpha = glassTintAlpha(glassLevel))
         else -> containerColor
     }
 }

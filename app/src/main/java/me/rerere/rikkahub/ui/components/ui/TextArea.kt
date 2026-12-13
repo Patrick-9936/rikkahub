@@ -49,6 +49,8 @@ import me.rerere.hugeicons.stroke.Fullscreen
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.modifier.onClick
+import me.rerere.rikkahub.ui.theme.scaledCorner
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
 
 /**
  * A multi-line text input component with a header and file import functionality.
@@ -209,7 +211,10 @@ private fun FullScreenTextEditor(
                 modifier = Modifier
                     .widthIn(max = 800.dp)
                     .fillMaxHeight(0.9f),
-                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                shape = RoundedCornerShape(
+                    topStart = scaledCorner(16.dp),
+                    topEnd = scaledCorner(16.dp),
+                )
             ) {
                 Column(
                     modifier = Modifier
@@ -234,7 +239,7 @@ private fun FullScreenTextEditor(
                         modifier = Modifier
                             .imePadding()
                             .fillMaxSize(),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = scaledCornerShape(16.dp),
                         placeholder = if (placeholder.isNotEmpty()) {
                             { Text(placeholder) }
                         } else if (label.isNotEmpty()) {

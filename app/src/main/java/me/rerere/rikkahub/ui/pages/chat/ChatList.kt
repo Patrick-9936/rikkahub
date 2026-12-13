@@ -90,6 +90,8 @@ fun ChatList(
     onPreviewModeChange: (Boolean) -> Unit,
     settings: Settings,
     hazeState: HazeState,
+    // Когда стекло активно, haze-слой не нужен: лишняя полная запись кадра.
+    hazeSourceEnabled: Boolean = true,
     errors: List<ChatError> = emptyList(),
     onDismissError: (Uuid) -> Unit = {},
     onClearAllErrors: () -> Unit = {},
@@ -351,14 +353,14 @@ private fun ChatListNormal(
                 // 顶部留白放进 contentPadding，让消息可以滚动到透明标题栏下面
                 contentPadding = PaddingValues(16.dp) + PaddingValues(
                     top = innerPadding.calculateTopPadding(),
-                    bottom = 32.dp + innerPadding.calculateBottomPadding(),
+                    bottom = 10.dp + innerPadding.calculateBottomPadding(),
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .topFadingEdge(innerPadding.calculateTopPadding() + 24.dp)
-                    .hazeSource(state = hazeState),
+                    .then(if (hazeSourceEnabled) Modifier.hazeSource(state = hazeState) else Modifier),
             ) {
             items(
                 items = displayGroups,

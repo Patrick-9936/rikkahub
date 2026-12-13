@@ -57,6 +57,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
 import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
 import me.rerere.ui.sketch.SketchDialog
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import org.koin.compose.koinInject
@@ -152,7 +153,7 @@ internal fun MediaFileInputRow(
                         leading = {
                             Surface(
                                 modifier = Modifier.size(34.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = scaledCornerShape(10.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             ) {
                                 AsyncImage(
@@ -302,7 +303,7 @@ private fun AttachmentChip(
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            shape = RoundedCornerShape(18.dp),
+            shape = scaledCornerShape(18.dp),
             tonalElevation = 1.dp,
             shadowElevation = 0.dp,
             color = MaterialTheme.colorScheme.surface,
@@ -311,7 +312,7 @@ private fun AttachmentChip(
         )
     } else {
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = scaledCornerShape(18.dp),
             tonalElevation = 1.dp,
             shadowElevation = 0.dp,
             color = MaterialTheme.colorScheme.surface,
@@ -327,7 +328,7 @@ private fun AttachmentLeadingIcon(
 ) {
     Surface(
         modifier = Modifier.size(34.dp),
-        shape = RoundedCornerShape(10.dp),
+        shape = scaledCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Box(

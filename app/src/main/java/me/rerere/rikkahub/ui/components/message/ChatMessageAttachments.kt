@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import me.rerere.rikkahub.ui.theme.scaledCorner
 import androidx.compose.ui.util.lerp
 import androidx.core.content.FileProvider
 import androidx.core.net.toFile
@@ -63,10 +64,12 @@ internal fun ChatMessageMediaTile(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressProgress by animatePressProgress(interactionSource)
+    // 20dp 是设计常量，按下收到 40% 的手感保留，整体乘外观倍率
+    val corner = scaledCorner(20.dp)
     Surface(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(lerp(20.dp, 8.dp, pressProgress)),
+        shape = RoundedCornerShape(lerp(corner, corner * 0.4f, pressProgress)),
         color = MaterialTheme.colorScheme.secondaryContainer,
         interactionSource = interactionSource,
     ) {

@@ -48,7 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
 import me.rerere.rikkahub.data.datastore.ListItemStyle
 import me.rerere.rikkahub.ui.theme.CustomColors
-import me.rerere.rikkahub.ui.theme.LocalAppearance
+import me.rerere.rikkahub.ui.modifier.hapticPress
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
+import me.rerere.rikkahub.ui.theme.scaledCorner
 import me.rerere.rikkahub.ui.theme.LocalListItemStyle
 
 private val CardGroupCorner = 20.dp
@@ -163,10 +165,28 @@ fun CardGroupScope.switchItem(
     supportingContent = supportingContent,
     leadingContent = leadingContent,
     trailingContent = {
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        AppearanceSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     },
     headlineContent = headlineContent,
 )
+
+/** 开关自带的震动：设置页几十个开关，是「开了 FULL 有没有感觉」最直接的证据 */
+@Composable
+private fun AppearanceSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean,
+) {
+    val haptics = rememberAppearanceHaptics()
+    Switch(
+        checked = checked,
+        onCheckedChange = { value ->
+            haptics.toggle()
+            onCheckedChange(value)
+        },
+        enabled = enabled,
+    )
+}
 
 // 分组里第 index 项的形状，给不方便走 CardGroup 的列表（比如可拖拽排序的）用
 @Composable
@@ -177,9 +197,8 @@ fun cardGroupItemShape(
 ): Shape {
     // 圆角倍率跟着外观设置走：这一组列表就是设置页本身，用户拖圆角滑块时
     // 盯着看的正是它们，写死 20.dp 会让滑块看起来毫无作用
-    val scale = LocalAppearance.current.cornerScale
-    val corner = CardGroupCorner * scale
-    val inner = CardGroupInnerCorner * scale
+    val corner = scaledCorner(CardGroupCorner)
+    val inner = scaledCorner(CardGroupInnerCorner)
     // 分离式/平铺式里每项都是独立整块，不再拼成一张卡
     if (style != ListItemStyle.CARDS) {
         return RoundedCornerShape(corner)
@@ -310,9 +329,8 @@ private fun CardGroupListItem(
     val isPressed by interactionSource.collectIsPressedAsState()
 
     // 分离式每项独立成块，首尾/按压都不再张开圆角
-    val scale = LocalAppearance.current.cornerScale
-    val corner = CardGroupCorner * scale
-    val inner = CardGroupInnerCorner * scale
+    val corner = scaledCorner(CardGroupCorner)
+    val inner = scaledCorner(CardGroupInnerCorner)
     val expandsOnPress = style == ListItemStyle.CARDS
     val topCorner by animateDpAsState(
         targetValue = if (expandsOnPress && (isPressed || count == 1 || isFirst)) corner else if (expandsOnPress) inner else corner,
@@ -337,11 +355,14 @@ private fun CardGroupListItem(
             )
             .then(
                 if (item.onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = LocalIndication.current,
-                        onClick = item.onClick,
-                    )
+                    Modifier
+                        // 列表行的按压：只震不缩，整行缩放会把相邻两项撕开
+                        .hapticPress(interactionSource)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = LocalIndication.current,
+                            onClick = item.onClick,
+                        )
                 } else Modifier
             ),
         overlineContent = item.overlineContent,

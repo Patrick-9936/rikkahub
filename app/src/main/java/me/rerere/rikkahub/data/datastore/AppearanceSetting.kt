@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.data.datastore
 
+import kotlin.math.roundToInt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -111,10 +112,24 @@ val GLASS_LEVEL_RANGE = 0..3
 /** 圆角倍率的可选范围，设置页的滑块也用它 */
 val CORNER_SCALE_RANGE = 0.5f..1.5f
 
+/**
+ * 玻璃滑块（`0f..3f` 的连续值）→ 盘上的整数档。
+ *
+ * 设置页的 Slider 和 [normalized] 用同一套取整+夹取规则，滑块停在哪一格，
+ * 主题读到的就是哪一档，不会出现「滑到 3 显示 3 实际存 2」。
+ */
+fun glassLevelFromSlider(value: Float): Int =
+    if (value.isNaN()) GLASS_LEVEL_RANGE.first
+    else value.roundToInt().coerceIn(GLASS_LEVEL_RANGE.first, GLASS_LEVEL_RANGE.last)
+
+/** NaN 在 `coerceIn` 里会原样穿过，落到一个非法值上；盘上的 JSON 坏掉时按区间起点处理 */
+private fun Float.sanitized(floor: Float, ceiling: Float): Float =
+    if (isNaN()) floor else coerceIn(floor, ceiling)
+
 /** 把外观设置收回合法范围；读盘后和每次修改后都会走一遍 */
 internal fun AppearanceSetting.normalized(): AppearanceSetting = copy(
-    cornerScale = cornerScale.coerceIn(CORNER_SCALE_RANGE),
-    motionScale = motionScale.coerceIn(0f, 1f),
+    cornerScale = cornerScale.sanitized(CORNER_SCALE_RANGE.first, CORNER_SCALE_RANGE.last),
+    motionScale = motionScale.sanitized(0f, 1f),
     glassLevel = glassLevel.coerceIn(GLASS_LEVEL_RANGE.first, GLASS_LEVEL_RANGE.last),
-    contrastLevel = contrastLevel.coerceIn(0f, 1f),
+    contrastLevel = contrastLevel.sanitized(0f, 1f),
 )

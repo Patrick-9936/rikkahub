@@ -196,10 +196,11 @@ fun CollapsibleTranslationText(
         }
 
         // Translation content (collapsible)
+        val motionScheme = MaterialTheme.motionScheme
         AnimatedVisibility(
             visible = !isCollapsed,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
+            enter = expandVertically(motionScheme.defaultSpatialSpec()) + fadeIn(motionScheme.defaultEffectsSpec()),
+            exit = shrinkVertically(motionScheme.fastSpatialSpec()) + fadeOut(motionScheme.fastEffectsSpec())
         ) {
             Card(
                 modifier = Modifier
@@ -253,7 +254,7 @@ fun CollapsibleTranslationText(
                         onClickCitation = onClickCitation,
                         modifier = Modifier
                             .padding(12.dp)
-                            .animateContentSize()
+                            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
                     )
                 }
             }

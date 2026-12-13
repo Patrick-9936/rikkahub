@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 
 /**
  * 列表 item 向左滑动删除。
@@ -39,10 +40,20 @@ fun SwipeToDelete(
 ) {
     val dismissState = rememberSwipeToDismissBoxState(initialValue = SwipeToDismissBoxValue.Settled)
     val currentOnDelete by rememberUpdatedState(onDelete)
+    val haptics = rememberAppearanceHaptics()
+
+    // 拖过删除阈值的那一下：和松手删除分开，用户在中途就知道「到位了」
+    LaunchedEffect(dismissState.currentValue) {
+        if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart) {
+            haptics.gesture()
+        }
+    }
 
     // 用 settledValue 而不是 currentValue，后者在动画途中就会变，会把这个 effect 提前取消
     LaunchedEffect(dismissState.settledValue) {
         if (dismissState.settledValue == SwipeToDismissBoxValue.EndToStart) {
+            // 删除有后果，LIGHT 档也震
+            haptics.confirm()
             currentOnDelete()
         }
     }

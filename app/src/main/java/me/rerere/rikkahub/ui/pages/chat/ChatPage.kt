@@ -91,11 +91,13 @@ import me.rerere.rikkahub.ui.components.ai.SearchMode
 import me.rerere.rikkahub.ui.components.ai.completion.WorkspaceCompletionProvider
 import me.rerere.rikkahub.ui.components.ai.rememberChatAttachmentPickerActions
 import me.rerere.rikkahub.ui.components.glass.glassSource
+import me.rerere.rikkahub.ui.components.glass.isLiquidGlassSupported
 import me.rerere.rikkahub.ui.components.glass.rememberGlassBackdrop
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
 import me.rerere.rikkahub.ui.hooks.ChatInputState
+import me.rerere.rikkahub.ui.theme.LocalAppearance
 import me.rerere.rikkahub.ui.theme.LocalLiquidGlassBackdrop
 import me.rerere.rikkahub.utils.base64Decode
 import me.rerere.rikkahub.utils.navigateToChatPage
@@ -285,8 +287,11 @@ private fun ChatPageContent(
     val selectionState = rememberChatSelectionState()
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val hazeState = rememberHazeState()
-    // 液滴玻璃的背景快照：整页背景录一次，漂浮层（输入框、顶部胶囊）拿它做折射
+    // 液滴玻璃的背景快照：整页背景 + 消息列表录一次，漂浮层（输入框、顶部胶囊）拿它做折射
     val glassBackdrop = rememberGlassBackdrop()
+    // 只有真的会走 backdrop 折射时才挂 layerBackdrop：不挂时少一整屏的离屏图层，
+    // 玻璃关掉（0 级）或者系统版本不够时，开销和改动前一模一样
+    val glassActive = isLiquidGlassSupported && LocalAppearance.current.glassLevel > 0
     var showFilesSheet by remember { mutableStateOf(false) }
     val attachmentPickerActions = rememberChatAttachmentPickerActions(
         inputState = inputState,
@@ -330,12 +335,6 @@ private fun ChatPageContent(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize()
     ) {
-        AssistantBackground(
-            setting = setting,
-            modifier = Modifier
-                .hazeSource(hazeState)
-                .glassSource(glassBackdrop),
-        )
         CompositionLocalProvider(LocalLiquidGlassBackdrop provides glassBackdrop) {
             Scaffold(
                 topBar = {
@@ -438,79 +437,99 @@ private fun ChatPageContent(
                 },
                 containerColor = Color.Transparent,
             ) { innerPadding ->
-                ChatList(
-                    innerPadding = innerPadding,
-                    conversation = conversation,
-                    state = chatListState,
-                    previewListState = previewListState,
-                    selectionState = selectionState,
-                    scrollAnchor = chatScrollAnchor,
-                    loading = loadingJob != null,
-                    compressing = sessionActivity == SessionActivity.Compressing,
-                    processingStatus = processingStatus,
-                    previewMode = previewMode,
-                    onPreviewModeChange = { previewMode = it },
-                    settings = setting,
-                    hazeState = hazeState,
-                    errors = errors,
-                    onDismissError = onDismissError,
-                    onClearAllErrors = onClearAllErrors,
-                    onRegenerate = {
-                        chatScrollAnchor.anchorTurnOf(conversation.messageNodes, it.id)
-                        vm.regenerateAtMessage(it)
-                    },
-                    onEdit = {
-                        inputState.editingMessage = it.id
-                        inputState.setContents(it.parts)
-                    },
-                    onForkMessage = {
-                        scope.launch {
-                            val fork = vm.forkMessage(message = it)
-                            navigateToChatPage(navController, chatId = fork.id)
-                        }
-                    },
-                    onDelete = {
-                        if (loadingJob != null) {
-                            vm.showDeleteBlockedWhileGeneratingError()
-                        } else {
-                            vm.deleteMessage(it)
-                        }
-                    },
-                    onUpdateMessage = { newNode ->
-                        vm.selectMessageNode(newNode.id, newNode.selectIndex)
-                    },
-                    onClickSuggestion = { suggestion ->
-                        inputState.exitEditing()
-                        inputState.setMessageText(suggestion)
-                    },
-                    onTranslate = { message, locale ->
-                        vm.translateMessage(message, locale)
-                    },
-                    onClearTranslation = { message ->
-                        vm.clearTranslationField(message.id)
-                    },
-                    onJumpToMessage = { index ->
-                        previewMode = false
-                        scope.launch {
-                            chatListState.requestScrollToItem(index)
-                        }
-                    },
-                    onToolApproval = { toolCallId, approved, reason, scope, toolName ->
-                        vm.handleToolApproval(toolCallId, approved, reason, scope, toolName)
-                    },
-                    onToolAnswer = { toolCallId, answer ->
-                        vm.handleToolAnswer(toolCallId, answer)
-                    },
-                    onRerunTool = { toolCallId ->
-                        vm.rerunTool(toolCallId)
-                    },
-                    onToggleFavorite = { node ->
-                        vm.toggleMessageFavorite(node)
-                    },
-                    onConversationSystemPromptChange = { newPrompt ->
-                        vm.updateConversationSystemPrompt(newPrompt)
-                    },
-                )
+                // 玻璃取样层：整页背景 + 消息列表。
+                // Scaffold 的 bottomBar / topBar 是更高 zIndex 的独立图层，画在这层之后，
+                // 所以输入框和顶部胶囊采到的就是「真的从玻璃下面滚过去的内容」，而不是一块纯色。
+                // 快照里绝不能包含玻璃层自己，否则就是自己采样自己——输入框因此留在 Scaffold 槽位里。
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // 两种取样层互斥：玻璃走层快照，没开玻璃（或系统太老）才走 haze，
+                        // 不要同时录两遍整页内容
+                        .then(
+                            if (glassActive) {
+                                Modifier.glassSource(glassBackdrop)
+                            } else {
+                                Modifier.hazeSource(hazeState)
+                            }
+                        ),
+                ) {
+                    AssistantBackground(setting = setting, modifier = Modifier.fillMaxSize())
+                    ChatList(
+                        hazeSourceEnabled = !glassActive,
+                        innerPadding = innerPadding,
+                        conversation = conversation,
+                        state = chatListState,
+                        previewListState = previewListState,
+                        selectionState = selectionState,
+                        scrollAnchor = chatScrollAnchor,
+                        loading = loadingJob != null,
+                        compressing = sessionActivity == SessionActivity.Compressing,
+                        processingStatus = processingStatus,
+                        previewMode = previewMode,
+                        onPreviewModeChange = { previewMode = it },
+                        settings = setting,
+                        hazeState = hazeState,
+                        errors = errors,
+                        onDismissError = onDismissError,
+                        onClearAllErrors = onClearAllErrors,
+                        onRegenerate = {
+                            chatScrollAnchor.anchorTurnOf(conversation.messageNodes, it.id)
+                            vm.regenerateAtMessage(it)
+                        },
+                        onEdit = {
+                            inputState.editingMessage = it.id
+                            inputState.setContents(it.parts)
+                        },
+                        onForkMessage = {
+                            scope.launch {
+                                val fork = vm.forkMessage(message = it)
+                                navigateToChatPage(navController, chatId = fork.id)
+                            }
+                        },
+                        onDelete = {
+                            if (loadingJob != null) {
+                                vm.showDeleteBlockedWhileGeneratingError()
+                            } else {
+                                vm.deleteMessage(it)
+                            }
+                        },
+                        onUpdateMessage = { newNode ->
+                            vm.selectMessageNode(newNode.id, newNode.selectIndex)
+                        },
+                        onClickSuggestion = { suggestion ->
+                            inputState.exitEditing()
+                            inputState.setMessageText(suggestion)
+                        },
+                        onTranslate = { message, locale ->
+                            vm.translateMessage(message, locale)
+                        },
+                        onClearTranslation = { message ->
+                            vm.clearTranslationField(message.id)
+                        },
+                        onJumpToMessage = { index ->
+                            previewMode = false
+                            scope.launch {
+                                chatListState.requestScrollToItem(index)
+                            }
+                        },
+                        onToolApproval = { toolCallId, approved, reason, scope, toolName ->
+                            vm.handleToolApproval(toolCallId, approved, reason, scope, toolName)
+                        },
+                        onToolAnswer = { toolCallId, answer ->
+                            vm.handleToolAnswer(toolCallId, answer)
+                        },
+                        onRerunTool = { toolCallId ->
+                            vm.rerunTool(toolCallId)
+                        },
+                        onToggleFavorite = { node ->
+                            vm.toggleMessageFavorite(node)
+                        },
+                        onConversationSystemPromptChange = { newPrompt ->
+                            vm.updateConversationSystemPrompt(newPrompt)
+                        },
+                    )
+                }
             }
         }
 

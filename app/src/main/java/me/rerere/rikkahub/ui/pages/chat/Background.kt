@@ -14,7 +14,8 @@ import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 
 /**
- * 聊天页背景，同时是模糊/玻璃的取样层（调用方在这上面挂 hazeSource / glassSource）。
+ * 聊天页背景。它自己不是取样层——调用方把它和消息列表一起放进同一个
+ * `layerBackdrop` / `hazeSource` 容器里，玻璃才有「背景 + 滚动内容」可采。
  *
  * 底色必须在这里画：没有壁纸、也没开渐变时这个节点以前什么都不画，于是取样层是透明的，
  * haze 和 backdrop 都没有像素可采——玻璃永远是空的。外面那层 Surface 的底色不在取样层里，
