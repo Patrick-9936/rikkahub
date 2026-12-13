@@ -107,8 +107,8 @@ jobs:
           # берём только github-флейвор: play-вариант нужен для Google Play, не для APK
           cp app/build/outputs/apk/github/release/app-github-arm64-v8a-release.apk \
             "dist/rikkahub-agent-${VERSION}-arm64-v8a.apk"
-          cp app/build/outputs/apk/github/release/app-github-universal-release.apk \
-            "dist/rikkahub-agent-${VERSION}-universal.apk"
+          # universal (arm64+x86_64) не публикуем: x86_64 — это 18.5 МБ библиотек,
+          # которые на телефоне не загружаются. Для эмулятора собирается debug.
           ls -l dist
 
       - name: Upload APK

@@ -29,11 +29,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            // Release ships arm64-v8a only: every device the fork targets is 64-bit ARM.
-            // x86_64 is an emulator ABI and is re-added for debug builds below, so the
-            // release "universal" APK stops carrying 18.5 MB of x86_64 native libs that
-            // no release user can load. See the splits block.
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf("arm64-v8a", "x86_64")
         }
     }
 
@@ -96,11 +92,6 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-            // Emulators only. Merged into defaultConfig's arm64-v8a, so a debug build
-            // still produces an installable x86_64 split for the AVD.
-            ndk {
-                abiFilters += "x86_64"
-            }
             buildConfigField("String", "VERSION_NAME", "\"${android.defaultConfig.versionName}\"")
             buildConfigField("String", "VERSION_CODE", "\"${android.defaultConfig.versionCode}\"")
             buildConfigField("String", "UPDATE_API_URL", "\"\"")
