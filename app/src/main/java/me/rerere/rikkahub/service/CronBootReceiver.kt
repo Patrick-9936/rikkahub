@@ -49,7 +49,14 @@ class CronBootReceiver : BroadcastReceiver(), KoinComponent {
                 // ExistingPeriodicWorkPolicy.KEEP so re-arming on every boot is harmless.
                 val cfg = try { telegramPrefs.current() } catch (_: Throwable) { null }
                 if (cfg != null && cfg.isUsable) {
-                    me.rerere.rikkahub.service.TelegramBotService.start(context)
+                    // На Android 12+ старт FGS из boot-ресивера может быть отклонён —
+                    // это не повод ронять обработку загрузки. Health-воркер покажет
+                    // уведомление «бот остановлен» и предложит возобновить.
+                    runCatching { me.rerere.rikkahub.service.TelegramBotService.start(context) }
+                        .onFailure {
+                            Log.w(TAG, "Telegram bot could not start after boot", it)
+                            me.rerere.rikkahub.data.telegram.TelegramBotRuntime.markFailed(context, "boot_rejected")
+                        }
                     me.rerere.rikkahub.service.TelegramBotHealthWorker.schedule(context)
                 }
 
