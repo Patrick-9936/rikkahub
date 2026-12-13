@@ -131,6 +131,23 @@ class AgentToolGuardsTest {
     }
 
     @Test
+    fun `an auto-approved tool gets the same execution breadcrumb`() {
+        val prepared = prepareToolForExecution(
+            part("termux_run_command", args("command" to "ls"), ToolApprovalState.Auto)
+        )
+        assertNotNull(prepared.executionStartedAt)
+        // Replay-safety: Auto + отметка + пустой output — это оборванная попытка, а не свежий
+        // вызов. Без отметки процесс, убитый посреди исполнения, молча повторил бы побочный эффект.
+        assertTrue(prepared.isInterruptedAttempt)
+    }
+
+    @Test
+    fun `a tool that waits for approval is not marked as started`() {
+        val pending = part("termux_run_command", args("command" to "ls"), ToolApprovalState.Pending)
+        assertNull(prepareToolForExecution(pending).executionStartedAt)
+    }
+
+    @Test
     fun `a denied tool is left untouched`() {
         val denied = part("termux_run_command", args("command" to "ls"), ToolApprovalState.Denied("no"))
         assertEquals(denied, prepareToolForExecution(denied))

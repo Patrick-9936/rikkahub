@@ -68,6 +68,13 @@ class StreamGuardsTest {
     }
 
     @Test
+    fun `temporary 4xx states are retried`() {
+        assertTrue(forkRetryOn(HttpException("request timeout", statusCode = 408)))
+        assertTrue(forkRetryOn(HttpException("conflict", statusCode = 409)))
+        assertTrue(forkRetryOn(HttpException("too early", statusCode = 425)))
+    }
+
+    @Test
     fun `a clean stream close without any chunk is a transport failure`() = runTest {
         val provider = RetryingProvider(FakeProvider(stream = { }))
 
@@ -128,6 +135,39 @@ class StreamGuardsTest {
 
         assertFalse(error is PartialOutputFailure)
         assertTrue(forkRetryOn(error!!))
+    }
+
+    @Test
+    fun `a stream that only sent Finish and then broke stays retryable`() = runTest {
+        val provider = RetryingProvider(
+            FakeProvider(
+                stream = {
+                    // Finish закрывает шаг, но содержательного вывода не несёт: обрыв после него
+                    // не должен превратиться в PartialOutputFailure.
+                    emit(StreamChunk.Finish(finishReason = "stop"))
+                    throw IOException("connection reset")
+                }
+            )
+        )
+
+        val error = runCatching {
+            provider.streamText(ProviderSetting.OpenAI(), listOf(UIMessage.user("hi")), params()).toList()
+        }.exceptionOrNull()
+
+        assertFalse(error is PartialOutputFailure)
+        assertTrue(forkRetryOn(error!!))
+    }
+
+    @Test
+    fun `only content chunks count as meaningful output`() {
+        assertTrue(isMeaningfulStreamChunk(StreamChunk.TextDelta("text", "hi")))
+        assertTrue(isMeaningfulStreamChunk(StreamChunk.ReasoningDelta("reasoning", "hm")))
+        assertTrue(isMeaningfulStreamChunk(StreamChunk.ToolCallDelta("call-1", inputDelta = "{}")))
+        // Служебные чанки: открытие/закрытие блоков, usage и finish.
+        assertFalse(isMeaningfulStreamChunk(StreamChunk.TextStart("text")))
+        assertFalse(isMeaningfulStreamChunk(StreamChunk.TextEnd("text")))
+        assertFalse(isMeaningfulStreamChunk(StreamChunk.Usage(TokenUsage(promptTokens = 1, completionTokens = 0))))
+        assertFalse(isMeaningfulStreamChunk(StreamChunk.Finish(finishReason = "stop")))
     }
 
     private fun params() = TextGenerationParams(model = Model(modelId = "test-model"))

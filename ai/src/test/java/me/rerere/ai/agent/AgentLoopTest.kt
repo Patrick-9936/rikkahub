@@ -552,6 +552,60 @@ class AgentLoopTest {
     }
 
     @Test
+    fun `a turn budget that ran out while waiting for approval keeps the approved tool for the next run`() = runTest {
+        val executed = mutableListOf<String>()
+        val tools = listOf(
+            tool("write", needsApproval = true) {
+                executed += "write"
+                ok()
+            },
+        )
+        val user = UIMessage.user("hi")
+        provider.stream {
+            toolCall("call-1", "write")
+            finish()
+        }
+        val waiting = runToEnd(request(messages = listOf(user), tools = tools)).finished()
+        assertEquals(AgentFinishReason.AwaitingApproval(setOf("call-1")), waiting.reason)
+
+        // Бюджет хода кончился, пока пользователь отвечал на промпт: shouldContinue спрашивают
+        // в начале итерации, до requestApprovals/executeTools.
+        val approved = waiting.message.withApproval("call-1", ToolApprovalState.Approved)
+        val asked = mutableListOf<Int>()
+        val budgetGone = object : AgentHooks by hooks {
+            override suspend fun shouldContinue(steps: Int): Boolean {
+                asked += steps
+                return false
+            }
+        }
+
+        val finished = runToEnd(request(messages = listOf(user, approved), tools = tools), budgetGone).finished()
+
+        assertEquals(listOf(0), asked)
+        // Одобренный тул в этом ходе не исполняется и модели не отдаётся: запрос не заказан,
+        // FakeProvider на пустую очередь упал бы.
+        assertTrue(executed.isEmpty())
+        assertEquals(1, provider.requests.size)
+        assertEquals(AgentFinishReason.StepLimitReached, finished.reason)
+        // ...и не теряется: ход закончился тем же сообщением с нетронутым одобрением.
+        assertEquals(waiting.message.id, finished.message.id)
+        assertEquals(ToolApprovalState.Approved, finished.message.tool("call-1").approvalState)
+        assertFalse(finished.message.tool("call-1").isExecuted)
+
+        // Бюджет вернулся — тот же ход продолжается, тул исполняется без второго аппрува.
+        provider.stream {
+            text("done")
+            finish()
+        }
+        val resumed = runToEnd(request(messages = listOf(user, finished.message), tools = tools)).finished()
+
+        assertEquals(listOf("write"), executed)
+        assertEquals(AgentFinishReason.Completed, resumed.reason)
+        assertTrue(resumed.message.tool("call-1").isExecuted)
+        assertEquals(waiting.message.id, resumed.message.id)
+    }
+
+    @Test
     fun `beforeToolExecute updates the message before the tool runs`() = runTest {
         val events = mutableListOf<AgentEvent>()
         val tools = listOf(tool("search"))
