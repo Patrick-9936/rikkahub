@@ -41,6 +41,26 @@ class TelegramPollStallTrackerTest {
     }
 
     @Test
+    fun `a declared cooldown suppresses stalling even past the threshold`() {
+        val tracker = TelegramPollStallTracker()
+        tracker.markCooldown(200L)
+        assertTrue(tracker.isCoolingDown())
+        Thread.sleep(30L)
+        // Silence exceeds the 10ms threshold, but the loop told us it is deliberately
+        // waiting on a 429 retry_after — not a stall.
+        assertFalse(tracker.isStalled(thresholdMs = 10L))
+    }
+
+    @Test
+    fun `expired cooldown stops suppressing and the old silence counts again`() {
+        val tracker = TelegramPollStallTracker()
+        tracker.markCooldown(20L)
+        Thread.sleep(50L)
+        assertFalse(tracker.isCoolingDown())
+        assertTrue("cooldown expired, silence predates it", tracker.isStalled(thresholdMs = 10L))
+    }
+
+    @Test
     fun `restartCount starts at zero and increments on onPollLoopRestarted`() {
         val tracker = TelegramPollStallTracker()
         assertEquals(0, tracker.restartCount)

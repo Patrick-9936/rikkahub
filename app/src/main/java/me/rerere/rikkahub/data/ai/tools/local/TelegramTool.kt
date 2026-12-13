@@ -133,12 +133,24 @@ fun telegramStatusTool(
         // the poll loop is alive. If the process was killed the flag's also cleared (it's
         // process-local), so this naturally reflects "service alive in *this* process".
         val serviceRunning = me.rerere.rikkahub.service.TelegramBotService.isRunning
+        // Persisted verdict from the service/health worker — survives a process death, which
+        // `isRunning` (process-local) can't. This is what makes "enabled" honest: enabled is
+        // the user's intent, runtime_state is what actually happened.
+        val runtimeState = prefs.runtimeState()
         textPart(buildJsonObject {
             put("token_set", cfg.token.isNotBlank())
             put("enabled", cfg.enabled)
             put("service_running", serviceRunning)
+            put("runtime_state", runtimeState.name.lowercase())
             if (cfg.enabled && !serviceRunning) {
-                put("hint", "User wants the bot on but the service is down. Call telegram_enable to re-start it.")
+                put(
+                    "hint",
+                    "User wants the bot on but the service is down. Setting enabled=true does " +
+                        "NOT start it — call telegram_enable, which needs the app in the " +
+                        "foreground. If the start is refused (Android 12+), the user must tap " +
+                        "the \"bot stopped\" notification or press Start in Settings → Telegram " +
+                        "bot."
+                )
             }
             cfg.defaultChatId?.let { put("default_chat_id", it) }
             put("whitelist", buildJsonArray { cfg.whitelist.sorted().forEach { add(it) } })
@@ -161,11 +173,18 @@ fun telegramEnableTool(context: Context, prefs: TelegramBotPreferences): Tool = 
         // Start first, then persist: a background turn (cron / Telegram) can have the FGS
         // start refused with ForegroundServiceStartNotAllowedException. Writing enabled=true
         // before that would leave the UI claiming the bot runs while nothing is polling.
+        if (me.rerere.rikkahub.service.TelegramBotService.isRunning) {
+            prefs.update { it.copy(enabled = true) }
+            return@Tool textPart(buildJsonObject { put("success", true); put("already_running", true) })
+        }
         val started = runCatching { TelegramBotService.start(context) }
-        if (started.isFailure) {
-            val reason = started.exceptionOrNull()?.let {
-                "${it::class.simpleName}: ${it.message ?: "no message"}"
-            } ?: "unknown error"
+        val failure = started.exceptionOrNull()
+        if (failure != null) {
+            val reason = "${failure::class.simpleName}: ${failure.message ?: "no message"}"
+            // Record + surface it: the user has to be told, because from a background turn
+            // there is no way to start the FGS at all on Android 12+.
+            me.rerere.rikkahub.data.telegram.TelegramBotRuntime.markFailed(context, reason)
+            me.rerere.rikkahub.service.TelegramBotAttention.notifyStopped(context)
             return@Tool textPart(buildJsonObject {
                 put("error", "start_failed")
                 put(
@@ -175,8 +194,27 @@ fun telegramEnableTool(context: Context, prefs: TelegramBotPreferences): Tool = 
                 )
             })
         }
-        prefs.update { it.copy(enabled = true) }
-        textPart(buildJsonObject { put("success", true) })
+        // `startForegroundService` succeeding only means the start was ACCEPTED. The service
+        // can still die in onStartCommand (startForeground refuses on a cold process), so wait
+        // for the heartbeat flag before promising the user the bot is on.
+        repeat(5) {
+            kotlinx.coroutines.delay(300L)
+            if (me.rerere.rikkahub.service.TelegramBotService.isRunning) {
+                prefs.update { it.copy(enabled = true) }
+                return@Tool textPart(buildJsonObject { put("success", true) })
+            }
+        }
+        val stuck = "service did not reach onStartCommand"
+        me.rerere.rikkahub.data.telegram.TelegramBotRuntime.markFailed(context, stuck)
+        me.rerere.rikkahub.service.TelegramBotAttention.notifyStopped(context)
+        textPart(buildJsonObject {
+            put("error", "start_did_not_stick")
+            put(
+                "detail",
+                "The start was accepted but the foreground service never came up ($stuck). " +
+                    "Press Start in Settings → Telegram bot."
+            )
+        })
     }
 )
 

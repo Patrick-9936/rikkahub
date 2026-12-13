@@ -19,6 +19,14 @@ class TelegramPollStallTracker {
     private val lastUpdateAtMs = AtomicLong(System.currentTimeMillis())
 
     /**
+     * Wall-clock until which the poll loop is intentionally quiet — set by the loop itself
+     * before honoring a 429 `retry_after` or an exponential backoff. Deliberate silence is
+     * not a stall: without this the checker (and the health worker) would recycle a
+     * flood-waiting loop straight into the next 429 and escalate from there.
+     */
+    private val cooldownUntilMs = AtomicLong(0L)
+
+    /**
      * Number of times the stall checker has recycled the poll loop. Telemetry only — read
      * by the checker's flapping-defence logic and the Doctor `service.telegram_poll_stall`
      * row.
@@ -36,14 +44,26 @@ class TelegramPollStallTracker {
     fun millisSinceLastUpdate(): Long = System.currentTimeMillis() - lastUpdateAtMs.get()
 
     /**
+     * Declare an intentional pause of [durationMs] (flood-wait / backoff) so [isStalled]
+     * stays false for its whole length. Does not touch the heartbeat: the loop still has to
+     * prove it is alive with a real `getUpdates` after the wait.
+     */
+    fun markCooldown(durationMs: Long) {
+        cooldownUntilMs.set(System.currentTimeMillis() + durationMs.coerceAtLeast(0L))
+    }
+
+    /** True while the loop is in an intentional flood-wait / backoff. */
+    fun isCoolingDown(): Boolean = System.currentTimeMillis() < cooldownUntilMs.get()
+
+    /**
      * True when the poll loop has been silent longer than [thresholdMs].
      *
      * Default 90 s = three missed 30-second long-poll cycles — unambiguous silence rather
      * than a slow network. `getUpdates` long-polls with a `timeout=30` parameter so the
-     * steady-state cadence is at most ~30 s.
+     * steady-state cadence is at most ~30 s. A declared [markCooldown] pause never counts.
      */
     fun isStalled(thresholdMs: Long = DEFAULT_STALL_THRESHOLD_MS): Boolean =
-        millisSinceLastUpdate() > thresholdMs
+        !isCoolingDown() && millisSinceLastUpdate() > thresholdMs
 
     /** Incremented by the checker when it recycles the poll loop. */
     fun onPollLoopRestarted() {

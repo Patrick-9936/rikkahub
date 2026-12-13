@@ -1541,6 +1541,12 @@
   <string name="setting_page_telegram_status_running">Работает</string>
   <string name="setting_page_telegram_status_starting">Запуск…</string>
   <string name="setting_page_telegram_status_stopped">Остановлен</string>
+  <string name="setting_page_telegram_status_stopped_unexpected">Включён, но остановлен. Нажмите «Запустить», чтобы возобновить.</string>
+  <string name="telegram_bot_notice_channel">Состояние Telegram-бота</string>
+  <string name="telegram_bot_notice_channel_desc">Сообщает, когда бот остановился и для возобновления нужен один тап.</string>
+  <string name="telegram_bot_notice_title">Telegram-бот остановлен</string>
+  <string name="telegram_bot_notice_text">Android заблокировал автоматический перезапуск, пока приложение было в фоне. Нажмите, чтобы возобновить работу бота.</string>
+  <string name="telegram_bot_revive_failed">Не удалось запустить бота. Откройте RikkaHub и нажмите «Запустить».</string>
   <string name="setting_page_telegram_stop">Остановить</string>
   <string name="setting_page_telegram_token">Токен бота</string>
   <string name="setting_page_telegram_token_desc">От @BotFather. Для редактирования бот должен быть остановлен.</string>

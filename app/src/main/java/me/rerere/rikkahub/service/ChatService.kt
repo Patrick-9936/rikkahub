@@ -955,9 +955,16 @@ class ChatService(
                     ?: settings.getCurrentAssistant()
                 val processedContent = preprocessUserInputParts(content, assistant)
 
+                // 等待中的通知存成用户消息之前的节点：写进回复的话，重新生成时就丢了。
+                // 不回复时留在收件箱，这一轮结束后单独开一轮
+                val noticeNode = if (answer) {
+                    session.inbox.takeNotices()
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { UIMessage(role = MessageRole.USER, parts = it).toMessageNode() }
+                } else null
                 // 添加消息到列表
                 val withUser = currentConversation.copy(
-                    messageNodes = currentConversation.messageNodes + UIMessage(
+                    messageNodes = currentConversation.messageNodes + listOfNotNull(noticeNode) + UIMessage(
                         role = MessageRole.USER,
                         parts = processedContent,
                     ).toMessageNode(),

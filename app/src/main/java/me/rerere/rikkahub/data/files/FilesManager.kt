@@ -205,7 +205,8 @@ class FilesManager(
                         is UIMessagePart.Image -> {
                             if (part.url.startsWith("data:image")) {
                                 val sourceByteArray = Base64.decode(part.url.substringAfter("base64,").toByteArray())
-                                val bitmap = BitmapFactory.decodeByteArray(sourceByteArray, 0, sourceByteArray.size)
+                                // 和 URL 路径同一个解码：先量尺寸再采样，小文件里的巨型图不会被整张解出来
+                                val bitmap = decodeMessageImage(sourceByteArray)
                                 val byteArray = FileUtils.compressBitmapToPng(bitmap)
                                 val urls = createChatFilesByByteArrays(listOf(byteArray))
                                 Log.i(

@@ -105,6 +105,19 @@ class TelegramBotPreferences(private val context: Context) {
         )
     }
 
+    /**
+     * Honest runtime state of the bot, for the settings page and the LLM-facing status tool.
+     *
+     * [TelegramBotConfig.enabled] answers "does the user want it on"; this answers "is it
+     * actually up". They diverge exactly when the OS kills the FGS, when an Android 12+
+     * background start is refused, or when `startForeground` throws on a cold process —
+     * i.e. in all the cases where showing a plain "enabled" toggle would be a lie.
+     */
+    fun runtimeState(): TelegramBotRuntime.State = TelegramBotRuntime.state(context)
+
+    /** Free-form reason behind [runtimeState], empty when there is nothing to report. */
+    fun runtimeReason(): String = TelegramBotRuntime.reason(context)
+
     /** Last update_id confirmed to Telegram. The next getUpdates pass uses this + 1
      *  so server-cached updates from before a process restart don't replay. */
     suspend fun lastOffset(): Long = store.data.first()[K_LAST_OFFSET] ?: 0L

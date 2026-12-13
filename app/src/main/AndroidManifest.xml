@@ -315,6 +315,19 @@
         android:value="long-running Telegram bot long-poll loop" />
     </service>
 
+    <!-- Tap target for the "Telegram bot stopped" notice. Android 12+ refuses a
+         startForegroundService from a WorkManager (background) context, so the user's tap is
+         the only legal recovery path: this translucent, layout-less activity is in the
+         foreground for one frame and performs the start on the user's behalf.
+         Not exported — reachable only through our own PendingIntent. -->
+    <activity
+      android:name=".service.TelegramBotReviveActivity"
+      android:excludeFromRecents="true"
+      android:exported="false"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
     <service
       android:name=".service.MediaPlaybackService"
       android:exported="false"

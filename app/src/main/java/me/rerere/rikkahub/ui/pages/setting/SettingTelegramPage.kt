@@ -59,6 +59,7 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
 import org.koin.compose.koinInject
+import me.rerere.rikkahub.data.telegram.TelegramBotRuntime
 
 /**
  * Global settings for the Telegram bot — bot token, default chat, whitelist, start/stop.
@@ -93,6 +94,8 @@ fun SettingTelegramPage() {
     var proxyPasswordText by remember(cfg.proxyPassword) { mutableStateOf(cfg.proxyPassword) }
     var proxyPasswordVisible by remember { mutableStateOf(false) }
     val serviceRunning = TelegramBotService.isRunning
+    // Честное состояние: сервис мог быть убит системой и не подняться (Android 12+).
+    val runtimeState = remember(context) { TelegramBotPreferences(context.applicationContext).runtimeState() }
 
     fun startService() {
         scope.launch {
@@ -249,12 +252,16 @@ fun SettingTelegramPage() {
                     item(
                         headlineContent = {
                             Text(
-                                text = if (cfg.enabled && serviceRunning)
-                                    stringResource(R.string.setting_page_telegram_status_running)
-                                else if (cfg.enabled)
-                                    stringResource(R.string.setting_page_telegram_status_starting)
-                                else
-                                    stringResource(R.string.setting_page_telegram_status_stopped),
+                                text = when {
+                                    cfg.enabled && serviceRunning ->
+                                        stringResource(R.string.setting_page_telegram_status_running)
+                                    cfg.enabled && runtimeState == TelegramBotRuntime.State.FAILED ->
+                                        stringResource(R.string.setting_page_telegram_status_stopped_unexpected)
+                                    cfg.enabled ->
+                                        stringResource(R.string.setting_page_telegram_status_starting)
+                                    else ->
+                                        stringResource(R.string.setting_page_telegram_status_stopped)
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 color = if (cfg.enabled && serviceRunning)
                                     MaterialTheme.colorScheme.primary

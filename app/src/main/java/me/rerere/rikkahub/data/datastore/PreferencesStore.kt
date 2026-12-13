@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.datastore.migration.PreferenceStoreV1Migration
@@ -104,6 +105,9 @@ class SettingsStore internal constructor(
     )
 
     companion object {
+        /** Сколько ждём первую эмиссию настроек, прежде чем отдать дефолты. */
+        private const val LOAD_TIMEOUT_MS = 10_000L
+
         // 版本号
         val VERSION = intPreferencesKey("data_version")
 
@@ -256,7 +260,19 @@ class SettingsStore internal constructor(
     val settingsFlow: StateFlow<Settings> = state.asStateFlow()
 
     /** 等启动时的读盘完成后返回当前设置，不会返回 [Settings.dummy]。已经加载完时直接返回。 */
-    suspend fun awaitLoaded(): Settings = state.first { !it.init }
+    /**
+     * Дождаться загрузки настроек. Если DataStore так и не эмитит (повреждение на уровне
+     * protobuf, которое не поймал corruptionHandler, или зависший файл), не висим вечно:
+     * через [LOAD_TIMEOUT_MS] публикуем дефолты и возвращаем их.
+     */
+    suspend fun awaitLoaded(): Settings =
+        withTimeoutOrNull(LOAD_TIMEOUT_MS) { state.first { !it.init } }
+            ?: run {
+                Log.e(TAG, "awaitLoaded: settings did not load in ${LOAD_TIMEOUT_MS} ms, using defaults")
+                val fallback = Settings().normalized()
+                state.value = fallback
+                fallback
+            }
 
     private val stateLock = Any()
 

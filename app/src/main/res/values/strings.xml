@@ -1270,6 +1270,12 @@
   <string name="setting_page_telegram_status_running">Running</string>
   <string name="setting_page_telegram_status_starting">Starting…</string>
   <string name="setting_page_telegram_status_stopped">Stopped</string>
+  <string name="setting_page_telegram_status_stopped_unexpected">Enabled — stopped. Tap Start to resume.</string>
+  <string name="telegram_bot_notice_channel">Telegram bot status</string>
+  <string name="telegram_bot_notice_channel_desc">Tells you when the bot stops and needs one tap to resume.</string>
+  <string name="telegram_bot_notice_title">Telegram bot stopped</string>
+  <string name="telegram_bot_notice_text">Android blocked the automatic restart while the app was in the background. Tap to resume the bot.</string>
+  <string name="telegram_bot_revive_failed">Could not start the bot. Open RikkaHub and press Start.</string>
   <string name="setting_page_telegram_start">Start</string>
   <string name="setting_page_telegram_stop">Stop</string>
   <string name="setting_page_telegram_no_token_toast">Set the bot token first.</string>

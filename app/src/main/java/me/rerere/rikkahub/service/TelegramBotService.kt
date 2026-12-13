@@ -85,6 +85,8 @@ class TelegramBotService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollJob: Job? = null
+    /** Guards [pollJob] — see [ensurePollLoop]. */
+    private val pollLoopLock = Any()
     private var externalGenPumpJob: Job? = null
     // Phase 24 — the periodic poll-stall checker coroutine. Launched alongside the poll
     // loop in onStartCommand, cancelled with the service scope.
@@ -187,12 +189,19 @@ class TelegramBotService : Service() {
             // Android 14+ if the FOREGROUND_SERVICE_<TYPE> permission isn't declared.
             // Either way: log loudly so we don't fail silently again, then stop.
             android.util.Log.e("TelegramBotService", "startForeground failed; service will not run", e)
+            // Record the failure instead of vanishing: `enabled` is still true, the service
+            // is dead, and only this record lets Settings/the health worker tell the user
+            // "starting failed" rather than showing a cheerful "on".
+            me.rerere.rikkahub.data.telegram.TelegramBotRuntime.markFailed(
+                this,
+                "startForeground failed: ${e::class.simpleName}: ${e.message ?: "no message"}",
+            )
+            TelegramBotAttention.notifyStopped(this)
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (pollJob?.isActive != true) {
-            pollJob = scope.launch { pollLoop() }
-        }
+        ensurePollLoop()
+
         // Phase 24 — launch the poll-stall checker as a child of the service scope (so it
         // is auto-cancelled on FGS teardown). It periodically asks the tracker whether
         // getUpdates has gone silent inside a still-live FGS; on a stall it recycles JUST
@@ -222,6 +231,9 @@ class TelegramBotService : Service() {
             externalGenPumpJob = scope.launch { listenForExternalGenerationCompletions() }
         }
         isRunning = true
+        me.rerere.rikkahub.data.telegram.TelegramBotRuntime.markRunning(this)
+        // A live service invalidates any stale "bot stopped" nudge (tap-to-resume notice).
+        TelegramBotAttention.clear(this)
         // START_NOT_STICKY: don't auto-revive; revival without a fresh foreground ticket would
         // crash with the same exception. The boot receiver, RikkaHubApp.onCreate, and the user
         // re-enable cover the legitimate restart paths.
@@ -231,6 +243,35 @@ class TelegramBotService : Service() {
     override fun onDestroy() {
         isRunning = false
         scope.cancel()
+        // Instance state (turnJobs, chatMutexes, approvalMutexes) dies with this instance;
+        // the process-scoped companion registries do not. Without this, a revive inside the
+        // same process inherits the previous run's slash-command trail (it would be injected
+        // into the next LLM turn as "the user just ran /model X") and its rejected-sender
+        // banner in the foreground notification.
+        SlashCommandLog.clear()
+        RejectedSenderLog.clear()
+        // Distinguish a user stop from a death. `stop()` marks the former; `enabled` at the
+        // time of death marks whether anyone still wants the bot up. An unexpected stop is
+        // the one case where the user has to be told, because Android 12+ will not let the
+        // health worker bring it back on its own.
+        val unexpected = !userStopRequested && lastKnownEnabled
+        if (me.rerere.rikkahub.data.telegram.TelegramBotRuntime.state(this) !=
+            me.rerere.rikkahub.data.telegram.TelegramBotRuntime.State.FAILED
+        ) {
+            // Keep FAILED when startForeground already failed: "it crashed" is strictly more
+            // useful than a second write saying "it stopped".
+            me.rerere.rikkahub.data.telegram.TelegramBotRuntime.markStopped(
+                this,
+                if (unexpected) "service stopped unexpectedly" else "stopped by user",
+            )
+        }
+        if (unexpected) {
+            // Poll-stall escalation lands here too (stopSelf with enabled still true): the
+            // local recycle didn't help, so hand the user the only recovery the platform
+            // allows and make sure the probe that surfaces it stays armed.
+            TelegramBotAttention.notifyStopped(this)
+            runCatching { TelegramBotHealthWorker.schedule(this) }
+        }
         super.onDestroy()
     }
 
@@ -321,8 +362,12 @@ class TelegramBotService : Service() {
             }
             if (cfg == null || !cfg.isUsable) {
                 android.util.Log.w(TAG, "pollLoop: cfg unusable (token_set=${cfg?.token?.isNotBlank()} enabled=${cfg?.enabled}); stopping")
+                lastKnownEnabled = false
                 stopSelf(); return
             }
+            // Mirror of the user's intent for onDestroy: it can't suspend to read the
+            // DataStore, but it must know whether a death is worth a notification.
+            lastKnownEnabled = true
             if (lastTokenSeen != null && lastTokenSeen != cfg.token) {
                 android.util.Log.i(TAG, "pollLoop: token changed; resetting offset")
                 offset = 0L
@@ -340,6 +385,12 @@ class TelegramBotService : Service() {
                     "rikkahub:telegram_long_poll",
                 )?.also { it.setReferenceCounted(false) }
             } else null
+            // Delay to apply AFTER the wakelock is released. Sleeping inside the catch block
+            // would keep the partial wakelock held for up to the full backoff (2 min), i.e.
+            // burn battery while deliberately doing nothing — and past the 75 s acquire
+            // timeout it would expire mid-sleep anyway, which is the only reason it never
+            // showed up as "wakelock held forever" in bug reports.
+            var retryDelayMs = 0L
             try {
                 cycle++
                 wakeLock?.acquire(WAKELOCK_TIMEOUT_MS)
@@ -408,6 +459,7 @@ class TelegramBotService : Service() {
                     // stop the service cleanly.
                     android.util.Log.w(TAG, "pollLoop: bailing out; bot token rejected (${e.errorCode})")
                     runCatching { prefs.update { it.copy(enabled = false) } }
+                    lastKnownEnabled = false
                     postTokenInvalidNotification(e.errorCode, e.description)
                     stopSelf(); return
                 }
@@ -415,14 +467,44 @@ class TelegramBotService : Service() {
                 // Honour Telegram's flood-control retry_after (429) so we don't hammer the
                 // API during a flood-wait; otherwise fall back to exponential backoff.
                 val retryAfterMs = e.retryAfterSec?.let { it * 1000L + 1000L } ?: 0L
-                delay(maxOf(computeBackoffMs(consecutiveErrors), retryAfterMs))
+                retryDelayMs = maxOf(computeBackoffMs(consecutiveErrors), retryAfterMs)
+                if (retryAfterMs > 0L) {
+                    android.util.Log.w(
+                        TAG,
+                        "pollLoop: flood-wait ${e.retryAfterSec}s from Telegram; sleeping ${retryDelayMs}ms"
+                    )
+                }
             } catch (e: Throwable) {
                 android.util.Log.e(TAG, "pollLoop: unexpected error in cycle=$cycle", e)
                 consecutiveErrors++
-                delay(computeBackoffMs(consecutiveErrors))
+                retryDelayMs = computeBackoffMs(consecutiveErrors)
             } finally {
                 try { if (wakeLock?.isHeld == true) wakeLock.release() } catch (_: Throwable) {}
             }
+            if (retryDelayMs > 0L) {
+                // Tell the stall tracker this silence is deliberate. A 429 retry_after (or a
+                // 120 s backoff) is longer than the 90 s stall threshold, so without this the
+                // checker would "rescue" the loop straight into another 429 and, after five
+                // recycles, escalate to a full FGS restart — a self-inflicted restart storm
+                // for a bot that was only told to wait.
+                pollStallTracker.markCooldown(retryDelayMs)
+                delay(retryDelayMs)
+                // Actively polling again: refresh the heartbeat baseline so the checker does
+                // not measure the wait as silence once the cooldown expires.
+                pollStallTracker.markUpdate()
+            }
+        }
+    }
+
+    /**
+     * Guard around the poll-loop coroutine reference. `onStartCommand` (many times per
+     * session) and [restartPollLoop] (stall checker) both want to own that reference; without
+     * a lock their interleaving can cancel-then-launch twice and leave TWO poll loops racing
+     * on the same offset — which shows up as duplicated replies and skipped updates.
+     */
+    private fun ensurePollLoop() = synchronized(pollLoopLock) {
+        if (pollJob?.isActive != true) {
+            pollJob = scope.launch { pollLoop() }
         }
     }
 
@@ -435,16 +517,20 @@ class TelegramBotService : Service() {
      */
     private fun restartPollLoop() {
         android.util.Log.w(TAG, "restartPollLoop: recycling the long-poll coroutine")
-        runCatching { pollJob?.cancel() }
-        pollJob = scope.launch { pollLoop() }
+        synchronized(pollLoopLock) {
+            runCatching { pollJob?.cancel() }
+            pollJob = scope.launch { pollLoop() }
+        }
     }
 
     /**
      * Phase 24 — flapping-defence escalation. When the poll loop has been recycled past the
      * flap ceiling within the flap window, a local recycle clearly isn't fixing it (network
      * down, token issue, OEM freeze). Hand off to a full service restart via
-     * [TelegramBotHealthWorker]'s next pass — it re-arms the FGS from scratch. Silent
-     * recovery: no user notification (per spec).
+     * [TelegramBotHealthWorker]'s next pass — it re-arms the FGS from scratch when the
+     * platform lets it. On Android 12+ that pass usually cannot start the FGS from the
+     * background, so it posts the "tap to resume" notice instead; [onDestroy] does the same
+     * right here for the case where the user is looking at their phone.
      */
     private fun escalatePollStallToFgsRestart() {
         android.util.Log.w(TAG, "escalatePollStallToFgsRestart: poll loop flapping — requesting FGS restart")
@@ -2151,6 +2237,16 @@ class TelegramBotService : Service() {
                     return list.toList()
                 }
             }
+
+            /**
+             * Drop every chat's trail. Called from [TelegramBotService.onDestroy]: this
+             * registry is process-scoped, so a revive inside the same process would otherwise
+             * hand the next LLM turn a "the user just ran /model X" hint from the previous
+             * run, minutes or hours stale.
+             */
+            fun clear() {
+                byChat.clear()
+            }
         }
 
         /**
@@ -2177,7 +2273,23 @@ class TelegramBotService : Service() {
         @Volatile var isRunning: Boolean = false
             private set
 
+        /**
+         * Last `enabled` value the poll loop observed. Process-scoped mirror so [onDestroy]
+         * — which cannot suspend to read the DataStore — can decide whether this death is
+         * worth telling the user about. A fresh process starts `false`, which is correct:
+         * after a cold kill nothing implies the bot should be up.
+         */
+        @Volatile internal var lastKnownEnabled: Boolean = false
+
+        /**
+         * Set by [stop] so [onDestroy] can distinguish "the user pressed Stop" (stay quiet)
+         * from "something killed us" (tell the user, since Android 12+ won't let WorkManager
+         * bring it back).
+         */
+        @Volatile internal var userStopRequested: Boolean = false
+
         fun start(context: Context) {
+            userStopRequested = false
             val intent = Intent(context, TelegramBotService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -2187,6 +2299,7 @@ class TelegramBotService : Service() {
         }
 
         fun stop(context: Context) {
+            userStopRequested = true
             context.stopService(Intent(context, TelegramBotService::class.java))
         }
     }
