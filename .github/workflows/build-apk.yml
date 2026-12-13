@@ -98,7 +98,10 @@ jobs:
             app/schemas/me.rerere.rikkahub.data.db.AppDatabase/34.json || true
 
       - name: Assemble
-        run: ./gradlew assembleRelease --stacktrace
+        # R8 на этом проекте иногда подвисает; ограничиваем, чтобы зависание падало
+        # за полчаса, а не жгло два часа раннера.
+        timeout-minutes: 25
+        run: ./gradlew assembleRelease --stacktrace --no-configuration-cache
 
       - name: Collect APKs
         run: |
