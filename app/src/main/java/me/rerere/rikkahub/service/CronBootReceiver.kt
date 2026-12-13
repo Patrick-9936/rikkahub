@@ -18,6 +18,8 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import android.util.Log
 
+private const val TAG = "CronBootReceiver"
+
 /**
  * Re-schedules every enabled cron job after device reboot or app upgrade. Also:
  *  - applies catchup policy for windows missed during downtime
