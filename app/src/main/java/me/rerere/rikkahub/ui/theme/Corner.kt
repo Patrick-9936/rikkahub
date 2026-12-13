@@ -20,7 +20,7 @@ import me.rerere.rikkahub.data.datastore.CORNER_SCALE_RANGE
  */
 fun scaledCornerValue(radiusDp: Float, scale: Float): Float {
     // 盘上坏掉的值（NaN）按默认倍率处理：宁可没效果，也不要算出 NaN 半径让形状直接消失
-    val safeScale = if (scale.isNaN()) 1f else scale.coerceIn(CORNER_SCALE_RANGE.first, CORNER_SCALE_RANGE.last)
+    val safeScale = if (scale.isNaN()) 1f else scale.coerceIn(CORNER_SCALE_RANGE.start, CORNER_SCALE_RANGE.endInclusive)
     return radiusDp * safeScale
 }
 

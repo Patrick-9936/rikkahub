@@ -119,8 +119,8 @@ val CORNER_SCALE_RANGE = 0.5f..1.5f
  * 主题读到的就是哪一档，不会出现「滑到 3 显示 3 实际存 2」。
  */
 fun glassLevelFromSlider(value: Float): Int =
-    if (value.isNaN()) GLASS_LEVEL_RANGE.first
-    else value.roundToInt().coerceIn(GLASS_LEVEL_RANGE.first, GLASS_LEVEL_RANGE.last)
+    if (value.isNaN()) GLASS_LEVEL_RANGE.start
+    else value.roundToInt().coerceIn(GLASS_LEVEL_RANGE.start, GLASS_LEVEL_RANGE.endInclusive)
 
 /** NaN 在 `coerceIn` 里会原样穿过，落到一个非法值上；盘上的 JSON 坏掉时按区间起点处理 */
 private fun Float.sanitized(floor: Float, ceiling: Float): Float =
@@ -128,8 +128,8 @@ private fun Float.sanitized(floor: Float, ceiling: Float): Float =
 
 /** 把外观设置收回合法范围；读盘后和每次修改后都会走一遍 */
 internal fun AppearanceSetting.normalized(): AppearanceSetting = copy(
-    cornerScale = cornerScale.sanitized(CORNER_SCALE_RANGE.first, CORNER_SCALE_RANGE.last),
+    cornerScale = cornerScale.sanitized(CORNER_SCALE_RANGE.start, CORNER_SCALE_RANGE.endInclusive),
     motionScale = motionScale.sanitized(0f, 1f),
-    glassLevel = glassLevel.coerceIn(GLASS_LEVEL_RANGE.first, GLASS_LEVEL_RANGE.last),
+    glassLevel = glassLevel.coerceIn(GLASS_LEVEL_RANGE.start, GLASS_LEVEL_RANGE.endInclusive),
     contrastLevel = contrastLevel.sanitized(0f, 1f),
 )
