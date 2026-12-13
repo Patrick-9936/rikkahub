@@ -23,10 +23,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  *  - **Handshake**: calls [IKeyboardApi.connect] once per bind, caches the returned session
  *    token, and reuses it on every later call.
  *  - **Recovery**: if the binding drops (OEM kill, keyboard process death) the cached binder
- *    and token are cleared; the next call re-binds + re-handshakes. If a call returns the
- *    "failed" sentinel (false / null) it is retried exactly once against a fresh handshake,
- *    because a stale token after an unbind/rebind race looks identical to an operational
- *    failure at the AIDL boundary.
+ *    and token are cleared; the next call re-binds + re-handshakes. A boolean call returning
+ *    `false`, or a text read returning `null`, is retried exactly once against a fresh
+ *    handshake, because a stale token after an unbind/rebind race looks identical to an
+ *    operational failure at the AIDL boundary. A `null` that survives the retry is reported
+ *    as an empty read (`Ok(null)`), never as a marker string.
  *
  * Every public method is time-bounded ([CALL_TIMEOUT_MS]) so a hung binder transaction can
  * never stall a tool call (and, through it, the Telegram bot's generation wait).
@@ -120,23 +121,21 @@ class KeyboardApiClient(private val context: Context) {
     }
 
     /**
-     * String-returning AIDL calls: `null` is the failure sentinel. We cannot distinguish a
-     * legitimately-empty field from a rejection, so an empty/`null` read is retried once
-     * fresh; if it is still `null` we report it as a successful (empty) read rather than an
-     * error, because read tools must not lie about a genuinely empty field.
+     * String-returning AIDL calls. A `null` from the API is a legitimate "no readable text"
+     * answer (no focused field, password field, IME not active); it is passed through as
+     * `Ok(null)` rather than encoded as a marker string, so a field whose text equals any
+     * marker reads back unchanged. An empty read is retried once against a fresh handshake
+     * because a stale token looks identical at the boundary.
      */
     private suspend fun stringCall(block: (IKeyboardApi, String) -> String?): Result<String?> {
-        val first = invoke { api, t -> block(api, t) ?: SENTINEL_NULL }
-        if (first is Result.Ok) return Result.Ok(first.value.takeIf { it != SENTINEL_NULL })
-        if (first is Result.Err && first.failure != Failure.OPERATION_FAILED) return first
-        val retry = invoke(forceHandshake = true) { api, t -> block(api, t) ?: SENTINEL_NULL }
-        return if (retry is Result.Ok) {
-            Result.Ok(retry.value.takeIf { it != SENTINEL_NULL })
-        } else {
-            // Genuinely no readable text (no focused field / password). Report as Err so the
-            // tool can render the install-or-set-IME recovery hint.
-            Result.Err(Failure.OPERATION_FAILED)
+        val first = invokeNullable { api, t -> block(api, t) }
+        if (first is Result.Ok) {
+            if (first.value != null) return Result.Ok(first.value)
+        } else if (first is Result.Err && first.failure != Failure.OPERATION_FAILED) {
+            return first
         }
+        val retry = invokeNullable(forceHandshake = true) { api, t -> block(api, t) }
+        return if (retry is Result.Ok) Result.Ok(retry.value) else Result.Err(Failure.OPERATION_FAILED)
     }
 
     private suspend fun nullableCall(
@@ -156,20 +155,37 @@ class KeyboardApiClient(private val context: Context) {
     private suspend fun <T : Any> invoke(
         forceHandshake: Boolean = false,
         block: (IKeyboardApi, String) -> T?,
-    ): Result<T> {
+    ): Result<T> = when (val raw = invokeNullable(forceHandshake, block)) {
+        is Result.Ok -> raw.value?.let { Result.Ok(it) } ?: Result.Err(Failure.OPERATION_FAILED)
+        is Result.Err -> Result.Err(raw.failure)
+    }
+
+    /**
+     * [invoke] without the "null is failure" rule: here a `null` from [block] is a real
+     * "no value" answer (used by the text reads, where an empty field is legitimate).
+     */
+    private suspend fun <T : Any> invokeNullable(
+        forceHandshake: Boolean = false,
+        block: (IKeyboardApi, String) -> T?,
+    ): Result<T?> {
         if (!isKeyboardInstalled()) return Result.Err(Failure.NOT_INSTALLED)
         val api = ensureBound() ?: return Result.Err(Failure.BIND_REFUSED)
         val sessionToken = ensureToken(api, forceHandshake)
             ?: return Result.Err(Failure.BIND_REFUSED)
-        val value = withTimeoutOrNull(CALL_TIMEOUT_MS) {
-            runCatching { block(api, sessionToken) }.getOrElse { t ->
+        // The box keeps a legitimately-null block result distinguishable from a call timeout
+        // or a thrown transaction (both of which must still surface as failures).
+        val boxed = withTimeoutOrNull(CALL_TIMEOUT_MS) {
+            runCatching { AidlValue(block(api, sessionToken)) }.getOrElse { t ->
                 Log.w(TAG, "AIDL call threw — dropping binding", t)
                 resetBinding()
                 null
             }
         }
-        return if (value != null) Result.Ok(value) else Result.Err(Failure.OPERATION_FAILED)
+        return boxed?.let { Result.Ok(it.value) } ?: Result.Err(Failure.OPERATION_FAILED)
     }
+
+    /** Wraps a possibly-null AIDL result so `null` is not confused with a timeout. */
+    private class AidlValue<T>(val value: T)
 
     private suspend fun ensureToken(api: IKeyboardApi, force: Boolean): String? = handshakeLock.withLock {
         if (!force) token?.let { return it }
@@ -258,6 +274,5 @@ class KeyboardApiClient(private val context: Context) {
                 as android.view.inputmethod.InputMethodManager
             imm.enabledInputMethodList.any { it.packageName == KEYBOARD_PACKAGE }
         }.getOrDefault(false)
-        private const val SENTINEL_NULL = "__keyboard_api_null__"
     }
 }

@@ -25,6 +25,13 @@ import kotlin.uuid.Uuid
 private fun nfcErr(msg: String) =
     listOf(UIMessagePart.Text(buildJsonObject { put("error", msg) }.toString()))
 
+/** Android 10+ refuses activity starts from background turns; report the refusal, don't crash. */
+private fun backgroundStartErr() =
+    listOf(UIMessagePart.Text(buildJsonObject {
+        put("error", "background_start_blocked")
+        put("detail", "Android refused to open the NFC screen from this background turn; open the app and try again.")
+    }.toString()))
+
 /** Validates the NFC record-list shape + timeout. Shared with the unit test. Returns null when ok. */
 internal fun validateNfcTimeout(timeoutSeconds: Int): String? = when {
     timeoutSeconds < 5 || timeoutSeconds > 120 -> "timeout_seconds must be between 5 and 120"
@@ -88,7 +95,11 @@ fun nfcReadTagTool(
             putExtra(ToolHostActivity.EXTRA_NFC_TIMEOUT, timeoutSeconds)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        val started = runCatching { context.startActivity(intent) }
+        if (started.isFailure) {
+            buffer.cancel(requestId)
+            return@Tool backgroundStartErr()
+        }
 
         // 工具被取消（生成中断 / turn 结束）时 finally 里也要清掉登记项，否则它会一直挂着
         val result = try {
@@ -174,7 +185,11 @@ fun nfcWriteTagTool(
             putExtra(ToolHostActivity.EXTRA_NFC_RECORDS, records.toString())
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        val started = runCatching { context.startActivity(intent) }
+        if (started.isFailure) {
+            buffer.cancel(requestId)
+            return@Tool backgroundStartErr()
+        }
 
         // 工具被取消（生成中断 / turn 结束）时 finally 里也要清掉登记项，否则它会一直挂着
         val result = try {

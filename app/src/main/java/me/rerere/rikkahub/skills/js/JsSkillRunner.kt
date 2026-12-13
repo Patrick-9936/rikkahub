@@ -224,7 +224,7 @@ class JsSkillRunner(private val context: Context) {
                 // intercepted by the asset loader and served from the skill root; never touches
                 // the network.
                 val skillUrl = "https://$originHost$SKILL_PATH$relPath"
-                Log.d(TAG, "loading: $skillUrl (data=${data.take(80)}, secret=${if (secret.isNotEmpty()) "<set>" else "<empty>"})")
+                Log.d(TAG, "loading: $skillUrl (data_len=${data.length}, secret=${if (secret.isNotEmpty()) "<set>" else "<empty>"})")
                 wv.loadUrl(skillUrl)
 
                 // Suspend the calling coroutine until the bridge fires or timeout. We let the

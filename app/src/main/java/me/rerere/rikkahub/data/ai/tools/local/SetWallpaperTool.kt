@@ -2,6 +2,7 @@ package me.rerere.rikkahub.data.ai.tools.local
 
 import android.app.WallpaperManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import kotlinx.serialization.json.buildJsonObject
@@ -16,6 +17,9 @@ import java.io.File
 
 private const val TAG = "SetWallpaperTool"
 
+/** Pixel ceiling for the decoded wallpaper; a larger image is downsampled, never decoded whole. */
+private const val MAX_WALLPAPER_PIXELS = 16_000_000L
+
 private val WALLPAPER_TARGETS = setOf("home", "lock", "both")
 
 /** Structural validation shared with the unit test. Returns null when ok. */
@@ -28,6 +32,47 @@ internal fun validateWallpaperArgs(fileUri: String?, target: String): String? = 
 
 private fun wallpaperErr(msg: String) =
     listOf(UIMessagePart.Text(buildJsonObject { put("error", msg) }.toString()))
+
+/**
+ * Two-pass decode sized for the screen: bounds first, then a sampled real decode. A
+ * 50–100 Mpix photo would otherwise allocate tens of MB natively. Only [Exception] is
+ * caught at the call site — an [OutOfMemoryError] must not be mistaken for "bad file".
+ */
+private fun decodeWallpaper(context: Context, path: String): Bitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    val width = bounds.outWidth
+    val height = bounds.outHeight
+    if (width <= 0 || height <= 0) throw IllegalStateException("not a decodable image")
+    val metrics = context.resources.displayMetrics
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = computeSampleSize(
+            width = width,
+            height = height,
+            targetWidth = metrics.widthPixels.coerceAtLeast(1),
+            targetHeight = metrics.heightPixels.coerceAtLeast(1),
+        )
+    }
+    return BitmapFactory.decodeFile(path, options)
+        ?: throw IllegalStateException("decode failed (${width}x$height)")
+}
+
+/** Largest power-of-two downsample that fits the screen and [MAX_WALLPAPER_PIXELS]. */
+private fun computeSampleSize(
+    width: Int,
+    height: Int,
+    targetWidth: Int,
+    targetHeight: Int,
+): Int {
+    var sample = 1
+    while (width / (sample * 2) >= targetWidth && height / (sample * 2) >= targetHeight) {
+        sample *= 2
+    }
+    while (width.toLong() * height / (sample.toLong() * sample) > MAX_WALLPAPER_PIXELS) {
+        sample *= 2
+    }
+    return sample
+}
 
 /**
  * `set_wallpaper` — set the home and/or lock screen wallpaper from a local image file.
@@ -67,11 +112,11 @@ fun setWallpaperTool(context: Context): Tool = Tool(
             return@Tool wallpaperErr("file not found: $path")
         }
         val bitmap = try {
-            BitmapFactory.decodeFile(path)
-        } catch (e: Throwable) {
-            Log.w(TAG, "BitmapFactory.decodeFile failed for $path", e)
-            null
-        } ?: return@Tool wallpaperErr("file is not a readable image")
+            decodeWallpaper(context, path)
+        } catch (e: Exception) {
+            Log.w(TAG, "decodeWallpaper failed for $path", e)
+            return@Tool wallpaperErr("file is not a readable image")
+        }
 
         val wm = try {
             WallpaperManager.getInstance(context)

@@ -158,8 +158,24 @@ fun telegramEnableTool(context: Context, prefs: TelegramBotPreferences): Tool = 
         if (cfg.token.isBlank()) {
             return@Tool textPart(buildJsonObject { put("error", "no token set — call telegram_set_token first") })
         }
+        // Start first, then persist: a background turn (cron / Telegram) can have the FGS
+        // start refused with ForegroundServiceStartNotAllowedException. Writing enabled=true
+        // before that would leave the UI claiming the bot runs while nothing is polling.
+        val started = runCatching { TelegramBotService.start(context) }
+        if (started.isFailure) {
+            val reason = started.exceptionOrNull()?.let {
+                "${it::class.simpleName}: ${it.message ?: "no message"}"
+            } ?: "unknown error"
+            return@Tool textPart(buildJsonObject {
+                put("error", "start_failed")
+                put(
+                    "detail",
+                    "TelegramBotService did not start ($reason). Android blocks foreground-service " +
+                        "starts from background turns — ask the user to enable the bot from the app."
+                )
+            })
+        }
         prefs.update { it.copy(enabled = true) }
-        TelegramBotService.start(context)
         textPart(buildJsonObject { put("success", true) })
     }
 )

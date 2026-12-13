@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.files
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
@@ -40,6 +41,9 @@ class FilesManager(
 
         /** Hard cap for a message image pulled from a URL. */
         private const val MAX_IMAGE_BYTES = 20 * 1024 * 1024
+
+        /** Pixel ceiling for a decoded message image — a 100 Mpix "bomb" is downsampled, not decoded whole. */
+        private const val MAX_IMAGE_PIXELS = 16_000_000L
     }
 
     /**
@@ -309,8 +313,7 @@ class FilesManager(
         when {
             image.startsWith("data:image") -> {
                 val byteArray = Base64.decode(image.substringAfter("base64,").toByteArray())
-                val bitmap = BitmapFactory.decodeByteArray(byteArray, 0, byteArray.size)
-                activityContext.exportImage(activity, bitmap)
+                activityContext.exportImage(activity, decodeMessageImage(byteArray))
             }
 
             image.startsWith("file:") -> {
@@ -323,49 +326,82 @@ class FilesManager(
             }
 
             image.startsWith("http") -> {
-                runCatching {
-                    val request = Request.Builder().url(image).build()
-                    // Host only: the signed URL itself can carry a token.
-                    val host = request.url.host
-                    // OkHttp dials an IP literal without consulting the Dns wrapper, and a
-                    // network interceptor only fires once the socket is open — refuse the
-                    // literal here so no connection to a private address is attempted.
-                    if (hostIsBlockedLiteral(host)) {
-                        Log.e(TAG, "saveMessageImage: refused non-routable image host $host")
-                        return@runCatching
-                    }
-                    imageClient.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) {
-                            Log.e(
-                                TAG,
-                                "saveMessageImage: image download failed (${response.code}) from $host"
-                            )
-                            return@runCatching
-                        }
-                        // Bounded read: a hostile or broken host can otherwise stream
-                        // indefinitely. readBounded stops one byte past the cap.
-                        val (bytes, truncated) = readBounded(response.body.byteStream(), MAX_IMAGE_BYTES)
-                        if (truncated) {
-                            Log.e(
-                                TAG,
-                                "saveMessageImage: image from $host exceeds ${MAX_IMAGE_BYTES / 1024}KB cap"
-                            )
-                            return@runCatching
-                        }
-                        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        if (bitmap == null) {
-                            Log.e(TAG, "saveMessageImage: image from $host did not decode")
-                            return@runCatching
-                        }
-                        activityContext.exportImage(activity, bitmap)
-                    }
-                }.onFailure {
-                    Log.e(TAG, "saveMessageImage: image download failed", it)
+                val request = Request.Builder().url(image).build()
+                // Host only: the signed URL itself can carry a token.
+                val host = request.url.host
+                // OkHttp dials an IP literal without consulting the Dns wrapper, and a
+                // network interceptor only fires once the socket is open — refuse the
+                // literal here so no connection to a private address is attempted.
+                if (hostIsBlockedLiteral(host)) {
+                    error("refused non-routable image host")
                 }
+                val bytes = imageClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        error("image download failed (${response.code}) from $host")
+                    }
+                    // Bounded read: a hostile or broken host can otherwise stream
+                    // indefinitely. readBounded stops one byte past the cap.
+                    val (body, truncated) = readBounded(response.body.byteStream(), MAX_IMAGE_BYTES)
+                    if (truncated) {
+                        error("image from $host exceeds ${MAX_IMAGE_BYTES / 1024}KB cap")
+                    }
+                    body
+                }
+                activityContext.exportImage(activity, decodeMessageImage(bytes))
             }
 
             else -> error("Invalid image format")
         }
+    }
+
+    /**
+     * Two-pass decode for a message image: bounds first, then a real decode with an
+     * `inSampleSize` that fits the screen and [MAX_IMAGE_PIXELS]. A decompression bomb
+     * (huge dimensions in a tiny file) is downsampled instead of exhausting the heap.
+     *
+     * Throws instead of returning null: `BitmapFactory` reports OOM as a null bitmap, and a
+     * silent null here would look like "nothing to save". The UI already surfaces the
+     * exception as an error toast.
+     */
+    private fun decodeMessageImage(bytes: ByteArray): Bitmap {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        if (width <= 0 || height <= 0) {
+            throw IllegalStateException("image is not a decodable bitmap")
+        }
+        val metrics = context.resources.displayMetrics
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = computeSampleSize(
+                width = width,
+                height = height,
+                targetWidth = metrics.widthPixels.coerceAtLeast(1),
+                targetHeight = metrics.heightPixels.coerceAtLeast(1),
+            )
+        }
+        return try {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        } catch (e: OutOfMemoryError) {
+            throw IllegalStateException("image decode ran out of memory (${width}x$height)", e)
+        } ?: throw IllegalStateException("image failed to decode (${width}x$height)")
+    }
+
+    /** Largest power-of-two downsample that fits [targetWidth]x[targetHeight] under the pixel cap. */
+    private fun computeSampleSize(
+        width: Int,
+        height: Int,
+        targetWidth: Int,
+        targetHeight: Int,
+    ): Int {
+        var sample = 1
+        while (width / (sample * 2) >= targetWidth && height / (sample * 2) >= targetHeight) {
+            sample *= 2
+        }
+        while (width.toLong() * height / (sample.toLong() * sample) > MAX_IMAGE_PIXELS) {
+            sample *= 2
+        }
+        return sample
     }
 
     suspend fun syncFolder(folder: String = FileFolders.UPLOAD): SyncResult = withContext(Dispatchers.IO) {

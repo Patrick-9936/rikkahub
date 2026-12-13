@@ -1,6 +1,5 @@
 package me.rerere.rikkahub.service
 
-import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
@@ -10,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 import me.rerere.rikkahub.data.telegram.TelegramBotPreferences
+import me.rerere.rikkahub.data.telegram.TelegramPollStallTracker
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -19,8 +19,9 @@ private const val HEALTH_INTERVAL_MIN = 30L
 
 /**
  * Periodic health probe for [TelegramBotService]. If the bot is configured + enabled
- * but the service isn't currently running (OEM aggressive task-killing on Xiaomi /
- * Samsung / Honor / etc., or a crash that wasn't auto-revived), re-start it.
+ * but its heartbeat is missing (OEM aggressive task-killing on Xiaomi / Samsung / Honor /
+ * etc., a crash that wasn't auto-revived, or a poll loop that went silent inside a live
+ * FGS), re-start it.
  *
  * Runs every [HEALTH_INTERVAL_MIN] minutes via WorkManager. Self-cancels if the user
  * disables the bot from Settings (the worker reads `current()` fresh each invocation).
@@ -36,6 +37,7 @@ class TelegramBotHealthWorker(
 ) : CoroutineWorker(appContext, params), KoinComponent {
 
     private val telegramPrefs: TelegramBotPreferences by inject()
+    private val stallTracker: TelegramPollStallTracker by inject()
 
     override suspend fun doWork(): Result {
         val cfg = runCatching { telegramPrefs.current() }.getOrNull()
@@ -43,31 +45,33 @@ class TelegramBotHealthWorker(
             Log.i(TAG, "doWork: bot disabled or unconfigured, no-op")
             return Result.success()
         }
-        if (isServiceRunning()) {
+        if (hasHeartbeat()) {
             return Result.success()
         }
-        Log.w(TAG, "doWork: bot is enabled but service isn't running — restarting")
+        Log.w(
+            TAG,
+            "doWork: no heartbeat (running=${TelegramBotService.isRunning}, " +
+                "silentFor=${stallTracker.millisSinceLastUpdate()}ms) — restarting"
+        )
         runCatching {
             TelegramBotService.start(applicationContext)
         }.onFailure {
+            // Android 12+ refuses FGS starts from background; the next tick or the user
+            // re-enabling the bot in the foreground retries.
             Log.e(TAG, "doWork: failed to restart service", it)
         }
         return Result.success()
     }
 
     /**
-     * Whether [TelegramBotService] is currently a live process-component for this app.
-     * `getRunningServices` is restricted to the calling app's services on Android 8+,
-     * which is exactly what we want — we're checking ourselves.
+     * Liveness from the service's own heartbeat instead of `ActivityManager.getRunningServices`
+     * (deprecated, incomplete on modern Android). The service sets [TelegramBotService.isRunning]
+     * while alive and stamps [TelegramPollStallTracker] on every `getUpdates` round-trip, so
+     * "running but the poll loop went silent" also counts as no heartbeat.
      */
-    @Suppress("DEPRECATION")
-    private fun isServiceRunning(): Boolean {
-        val am = applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            ?: return false
-        return am.getRunningServices(Int.MAX_VALUE).any {
-            it.service.className == TelegramBotService::class.java.name
-        }
-    }
+    private fun hasHeartbeat(): Boolean =
+        TelegramBotService.isRunning &&
+            !stallTracker.isStalled(TelegramPollStallTracker.DEFAULT_STALL_THRESHOLD_MS)
 
     companion object {
         /**

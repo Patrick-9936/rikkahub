@@ -27,6 +27,13 @@ import kotlin.uuid.Uuid
 private fun esErr(msg: String) =
     listOf(UIMessagePart.Text(buildJsonObject { put("error", msg) }.toString()))
 
+/** Android 10+ refuses activity starts from background turns; report the refusal, don't crash. */
+private fun backgroundStartErr() =
+    listOf(UIMessagePart.Text(buildJsonObject {
+        put("error", "background_start_blocked")
+        put("detail", "Android refused to open the directory picker from this background turn; open the app and try again.")
+    }.toString()))
+
 @OptIn(ExperimentalUuidApi::class)
 private fun isHeadless(ic: ToolInvocationContext): Boolean {
     if (ic.isHeadless) return true
@@ -173,7 +180,11 @@ fun grantDirectoryAccessTool(
             }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        val started = runCatching { context.startActivity(intent) }
+        if (started.isFailure) {
+            buffer.cancel(requestId)
+            return@Tool backgroundStartErr()
+        }
 
         // 工具被取消（生成中断 / turn 结束）时 finally 里也要清掉登记项，否则它会一直挂着
         val result = try {

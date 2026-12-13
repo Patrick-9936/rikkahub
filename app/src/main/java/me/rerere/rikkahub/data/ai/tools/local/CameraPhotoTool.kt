@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -16,15 +17,31 @@ import kotlinx.serialization.json.put
 import me.rerere.ai.core.InputSchema
 import me.rerere.ai.core.Tool
 import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.tools.HeadlessConversations
+import me.rerere.rikkahub.data.ai.tools.ToolInvocationContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
+private const val TAG = "CameraPhotoTool"
 private const val PICTURES_SUBDIR = "RikkaHub"
 
-fun cameraPhotoTool(context: Context, buffer: CameraResultBuffer): Tool = Tool(
+@OptIn(ExperimentalUuidApi::class)
+private fun isHeadless(invocationContext: ToolInvocationContext): Boolean {
+    if (invocationContext.isHeadless) return true
+    val convId = invocationContext.callerConversationId ?: return false
+    return runCatching { HeadlessConversations.isHeadless(Uuid.parse(convId)) }.getOrDefault(false)
+}
+
+fun cameraPhotoTool(
+    context: Context,
+    buffer: CameraResultBuffer,
+    invocationContext: ToolInvocationContext = ToolInvocationContext.EMPTY,
+): Tool = Tool(
     name = "take_photo",
     description = """
         Open the system camera so the user can take a photo. The captured image is saved to the
@@ -33,6 +50,13 @@ fun cameraPhotoTool(context: Context, buffer: CameraResultBuffer): Tool = Tool(
     """.trimIndent().replace("\n", " "),
     parameters = { InputSchema.Obj(properties = buildJsonObject {}) },
     execute = {
+        if (isHeadless(invocationContext)) {
+            return@Tool listOf(
+                UIMessagePart.Text(
+                    buildJsonObject { put("error", "feature unavailable in headless mode") }.toString()
+                )
+            )
+        }
         if (!PermissionHelper.hasRuntime(context, listOf(Manifest.permission.CAMERA))) {
             return@Tool listOf(
                 UIMessagePart.Text(
@@ -96,7 +120,23 @@ fun cameraPhotoTool(context: Context, buffer: CameraResultBuffer): Tool = Tool(
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
-        context.startActivity(intent)
+        // A background turn (cron / Telegram) can be refused with
+        // BackgroundActivityStartNotAllowedException; report it instead of letting it crash.
+        val started = runCatching { context.startActivity(intent) }
+        if (started.isFailure) {
+            Log.w(TAG, "startActivity blocked for camera", started.exceptionOrNull())
+            buffer.cancel(requestId)
+            mediaStoreUri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
+            return@Tool listOf(
+                UIMessagePart.Text(buildJsonObject {
+                    put("error", "background_start_blocked")
+                    put(
+                        "detail",
+                        "Android refused to open the camera from this background turn; open the app and try again."
+                    )
+                }.toString())
+            )
+        }
 
         // 工具被取消（生成中断 / turn 结束）时 finally 里也要清掉登记项，否则它会一直挂着
         val captureUri = try {
