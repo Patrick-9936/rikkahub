@@ -898,6 +898,8 @@
   <string name="setting_appearance_font_google_sans">Google Sans Flex</string>
   <string name="setting_appearance_font_onest">Onest</string>
   <string name="setting_appearance_font_golos">Golos Text</string>
+  <string name="setting_appearance_reset_title">Reset appearance</string>
+  <string name="setting_appearance_reset_desc">Back to density, corners, motion, contrast, glass and font as they ship by default.</string>
   <string name="setting_page_preferences_network">Network</string>
   <string name="setting_page_preferences_network_desc">User-Agent and network request settings</string>
   <string name="setting_page_preferences_network_user_agent">User-Agent</string>

@@ -29,6 +29,17 @@ app/google-services.json
 
 # Release signing keystore — never commit
 /rikkahub-release.jks
+# CI writes the decoded keystore here before assembling (see .github/workflows)
+/app/agent.jks
+
+# Build outputs that can land outside */build (CI dist folders, stray local builds)
+/dist/
+*.apk
+*.aab
+
+# Merge leftovers
+*.orig
+*.rej
 
 # Local planning doc — not for the remote
 /enhance.md

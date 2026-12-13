@@ -6,6 +6,10 @@ RikkaHub is a native Android LLM chat client that supports switching between dif
 for conversations.
 Built with Jetpack Compose, Kotlin, and follows Material 3 Expressive (MD3 Expressive) design language.
 
+This repository is the **agent fork**: the same client plus an execution layer (device tools, workflows,
+Phone Use, workspace/SSH, Telegram). `docs/AGENT.md` describes the overlay; upstream code should stay
+recognisable so merges keep working.
+
 ## Design Language
 
 The UI follows Material 3 Expressive. New and reworked screens should match it rather than the older baseline
@@ -20,18 +24,32 @@ Material 3 look (cards with dividers, plain forms).
 
 ## Build, Test, and Development Commands
 
+Requires JDK 21 and the Android SDK; `bun` and `pnpm` must be on `PATH` because the `web` module
+builds `web-ui/` (`installWebUiDeps` → `buildWebUi`). Initialise the `material-color-utilities` and
+`llama.cpp` submodules (`git clone --recursive`). No `google-services.json` is needed — Firebase and
+Crashlytics are not wired into this fork.
+
 ```bash
-./gradlew assembleGithubDebug    # 构建 GitHub 渠道的 Debug APK
-./gradlew assembleGithubRelease  # 构建 GitHub Release / 每日构建用的 APK
-./gradlew bundlePlayRelease      # 构建上架 Google Play 的 AAB
-./gradlew test                   # 运行所有模块的 JVM 单元测试
-./gradlew lint                   # 运行 Android Lint
-./gradlew spotlessApply          # 用 ktlint 格式化相对 origin/master 改动过的 Kotlin 文件
-./gradlew spotlessCheck          # 只检查格式不改文件
+./gradlew assembleGithubDebug     # GitHub 渠道的 Debug APK
+./gradlew assembleGithubRelease   # GitHub Release / 每日构建用的 APK（arm64）
+./gradlew bundlePlayRelease       # 上架 Google Play 的 AAB
+./gradlew assembleRelease         # 当前默认渠道的 release（CI 用这个）
+./gradlew test                    # 全部模块的 JVM 单元测试
+./gradlew lint                    # Android Lint
 ```
+
+`./gradlew buildAll` builds both the APK and the AAB.
+
+Formatting: the Spotless plugin is declared in the version catalog but is **not applied** in
+`build.gradle.kts` or in the convention plugins, so `spotlessApply` / `spotlessCheck` do not exist.
+Match the style of the surrounding code by hand.
 
 App 有一个 `distribution` 维度的 product flavor：`github`（默认）和 `play`，共用同一个 applicationId。
 渠道差异用 `BuildConfig.IS_PLAY_STORE` 判断（如 Play 版不检查更新、不显示更新提醒）。
+
+APK 的 `splits.abi` 包含 `arm64-v8a` 和 `x86_64`，但发布只取 arm64：CI 把
+`app-github-arm64-v8a-release.apk` 拷成 `rikkahub-agent-<version>-arm64-v8a.apk`，
+universal 变体不发布（x86_64 的原生库约 18.5 МБ）。
 
 ## Module Structure
 
@@ -50,6 +68,13 @@ App 有一个 `distribution` 维度的 product flavor：`github`（默认）和 
   binary compatible with the `terminal-view` aar). `TerminalSession` runs over a `TerminalTransport`: local PRoot
   terminals use `LocalPtyTransport`, SSH workspaces use the app's `SshTerminalTransport`. Origin and local changes are
   listed in terminal/README.md.
+- **local-llm**: on-device LiteRT models — catalog, download, GPU acceleration, plus the AICore (Gemini Nano) path.
+- **llama-cpp**: JNI wrapper around llama.cpp for local GGUF models (git submodule).
+- **mediagen**: media generation models and providers.
+- **oauth**: account OAuth providers (Codex, Gemini, Grok) used by the provider list.
+
+The agent overlay lives inside `app` (`workflow/`, `subagent/`, `browser/`, `phoneuse/`, `shizuku/`,
+`data/ai/tools/`); see `docs/AGENT.md` for that layer.
 
 ## Concepts
 

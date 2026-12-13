@@ -166,7 +166,7 @@ class AICoreProvider(private val context: Context) : Provider<ProviderSetting.AI
                     if (rawFinish != null) {
                         closeOpenParts()
                         // If a tool tag was closed in this delta, signal tool_calls so the
-                        // GenerationHandler dispatches the tool and resumes the conversation.
+                        // generation loop dispatches the tool and resumes the conversation.
                         // Otherwise pass through whatever the model declared (usually null).
                         emit(
                             StreamChunk.Finish(
@@ -427,7 +427,7 @@ private fun truncateForAiCore(messages: List<UIMessage>, keepTail: Int = 6): Lis
 /**
  * Streaming parser that walks the AICore output token-by-token, splitting it into plain
  * text segments and complete `<tool_call>{...}</tool_call>` blocks. Tool calls are emitted
- * as [UIMessagePart.Tool] with the raw JSON args; the GenerationHandler then dispatches
+ * as [UIMessagePart.Tool] with the raw JSON args; the generation loop then dispatches
  * the matching tool and feeds the result back on the next turn.
  *
  * Maintains an internal buffer because tags split across stream chunks. When we detect the

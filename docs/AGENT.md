@@ -12,22 +12,57 @@
 ## Устройство
 
 ```
+ai/
+  agent/                   движок одного хода из upstream: AgentRequest, runAgent,
+                           AgentLoop, RetryPolicy
 app/
-  data/ai/tools/
-    LocalTools.kt          реестр групп инструментов (sealed class LocalToolOption)
-    HardlineCommandGuard.kt безусловный фильтр опасных команд
-    local/                 реализация инструментов (~90 файлов)
+  data/ai/
+    GenerationLoop.kt      адаптер над runAgent: хуки, стрим-чанки, ретраи
+    agent/
+      AgentToolGuards.kt   аппрув, hardline, loop-guard, wall-clock, обрезка вывода
+      StreamGuards.kt      ретраи стрима и детект пустого стрима
+    tools/
+      LocalTools.kt        реестр групп инструментов (sealed class LocalToolOption)
+      ChatToolFactory.kt   полный набор тулов на один ход
+      HardlineCommandGuard.kt
+      local/               реализация инструментов (79 файлов, ~136 тулов)
   workflow/                триггеры (19) и условия (14) для автоматизаций
-  service/CronJobScheduler  расписания (cron + @every Ns)
-  service/TelegramBotService
+  service/
+    CronJobScheduler       расписания (cron + @every Ns)
+    ConversationInbox      очередь входящих сообщений и runtime-событий
+    TelegramBotService
   browser/                 встроенный браузер, которым управляет модель
   subagent/                субагенты с отдельным контекстом и моделью
   shizuku/                 shell через Shizuku, без root
   phoneuse/                управление экраном через accessibility
 local-llm/                 LiteRT: локальные модели на устройстве
 llama-cpp/                 JNI-обёртка llama.cpp (git submodule)
-workspace/                 proot-песочница, фоновые процессы, SSH-бэкенд
+workspace/                 proot-песочница, файлы, фоновые процессы, SSH-бэкенд
+terminal/                  терминал из termux-app; транспорт — локальный pty или SSH
+ui/                        переиспользуемые Compose-компоненты без логики приложения
+mediagen/                  генерация медиа
+oauth/                     OAuth-провайдеры для аккаунтов
 ```
+
+## Один ход генерации
+
+Цикл «модель → тулы → модель» живёт в `:ai`: `runAgent` (`ai/src/main/java/me/rerere/ai/agent/Agent.kt`)
+поднимает `AgentLoop`, который ведёт шаги, встаёт на паузу у `AwaitingApproval`,
+возобновляется после рестарта, держит лимит шагов и пишет результаты тулов в ту же
+ассистентскую мессагу.
+
+Форк этот цикл не переписывает. Всё, чего нет в upstream, собрано в адаптере
+`GenerationLoop`:
+
+- `guardedTools` — политика аппрува (`needsApproval`), loop-guard, wall-clock на тул,
+  обрезка вывода; hardline и `executionStartedAt` — в `prepareToolForExecution`;
+- `prepareStep` — системный промпт, контекст, компакция, логирование запроса,
+  возврат foreground-сервиса перед каждым запросом;
+- `shouldContinue` — мягкое завершение хода по времени и по числу срабатываний loop-guard;
+- `RetryingProvider` + `RetryPolicy` — ретраи стрима и детект пустого стрима.
+
+Наружу отдаётся прежний `GenerationChunk.Messages`, поэтому `ChatService` про смену
+движка не знает.
 
 ## Инструменты
 
@@ -49,6 +84,9 @@ workspace/                 proot-песочница, фоновые процес
 | `media` | воспроизведение, сканер медиа, громкость |
 | `cron`, `workflow` | создание расписаний и автоматизаций из чата |
 
+Полный набор на один ход собирает `ChatToolFactory`: память, поиск, локальные
+тулы, недавние чаты, workspace, скиллы и MCP.
+
 ## Безопасность — три слоя
 
 1. **Инструмент выключен по умолчанию.** Пока пользователь не включил группу в
@@ -68,15 +106,23 @@ Telegram-бот игнорирует всех, кроме allow-list.
 
 ## Хранение
 
-Room, схема форка ушла с 25 до 31: добавлены `scheduled_jobs`, `scheduled_job_runs`,
-`ssh_hosts`, `telegram_chats`, `workflows`, `workflow_runs`, `agent_runs`,
-`conversation_compaction`. Миграции — часть вручную (`Migration_23_24`,
-`Migration_30_31`, чтобы не падать на базе из upstream-бэкапа), остальные
-автоматические.
+Room, схема форка ушла с 25 до **34**. Добавлены `scheduled_jobs`,
+`scheduled_job_runs`, `ssh_hosts`, `telegram_chats`, `workflows`, `workflow_runs`,
+`agent_runs`, `conversation_compaction`, `conversation_folder`, `translation_history`,
+`workspaces`, `memory_file`, `memory_consolidation`, медиа-таблицы и `usage_record`.
+
+Часть миграций написана руками (`Migration_23_24` — леджер `agent_runs`,
+`Migration_30_31`, `Migration_31_32`, `Migration_32_33`, `Migration_33_34`), чтобы
+не падать на базе из upstream-бэкапа; остальные — автоматические.
 
 `ImportedDatabaseReconciler` восстанавливает базу из бэкапа upstream-формата: DDL и
-identity-hash в нём скопированы из `app/schemas/.../31.json`, при бампе версии
-менять оба места.
+identity-hash в нём скопированы из `app/schemas/.../31.json` (базовая upstream-схема),
+а `EXPECTED_VERSION` держит текущую версию форка. При бампе версии менять оба места.
+
+Входящие сообщения до попадания в историю лежат в `ConversationInbox`: очередь
+пользовательских сообщений и runtime-событий (например, завершение фоновой команды).
+Событие, пришедшее во время генерации, вставляется перед следующим запросом модели;
+на паузе — открывает отдельный ход. Отсюда же берутся `MessageQueuePanel` и `/stop`.
 
 ## Локальные модели
 
@@ -93,6 +139,31 @@ identity-hash в нём скопированы из `app/schemas/.../31.json`, �
 восход/закат, день недели, активное приложение). `CronJobScheduler` — 5-польный
 cron плюс `@every Ns`, переживает перезагрузку и battery saver, режимы `llm`
 (модель думает в рантайме) и `direct` (заранее заданные действия без токенов).
+
+## Рабочая среда и SSH
+
+`workspace/` даёт proot-песочницу: файлы, shell, фоновые процессы. Бэкенд
+абстрагирован (`WorkspaceBackend`): локальный proot и удалённый SSH
+(`SshWorkspaceBackend`) взаимозаменяемы, поэтому терминал, файловый менеджер и
+инструменты работают одинаково в обоих случаях.
+
+`:terminal` — терминал из termux-app. `TerminalSession` общается с миром через
+`TerminalTransport`: локальные сессии идут через `LocalPtyTransport`, SSH-сессии —
+через `SshTerminalTransport` в app-модуле.
+
+Сохранённые SSH-хосты (пароль, приватный ключ, парольная фраза) шифруются
+`SshSecretCipher`: AES/GCM, ключ в Android Keystore, в базе — `ssh1:` + base64(iv ||
+ciphertext). Строки старого формата без префикса читаются как есть и
+перезаписываются зашифрованными при следующем сохранении. Бэкап, восстановленный на
+другом устройстве, эти строки расшифровать не может — это осознанно.
+
+## Оформление
+
+`AppearanceSetting` — шрифт интерфейса (`InterfaceFont`: системный, Google Sans Flex,
+Onest, Golos Text), табличные цифры (`tnum`), а также пресеты тем, glass-поверхности
+и motion. `Type.kt` собирает `FontFamily` из вариативных шрифтов в APK;
+`Typography.withAppearance()` применяет шрифт и `tnum` ко всей шкале, а при
+выключенных настройках возвращает исходный объект.
 
 ## Синхронизация с upstream
 

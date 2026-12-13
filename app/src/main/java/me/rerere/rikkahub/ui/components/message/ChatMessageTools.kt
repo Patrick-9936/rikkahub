@@ -507,7 +507,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
                         // Context separately.
                         val androidContext = androidx.compose.ui.platform.LocalContext.current
                         var rerunInFlight by remember(tool.toolCallId) { mutableStateOf(false) }
-                        // The sonner toast host lives in the activity window, below the sheet's
+                        // The toast host lives in the activity window, below the sheet's
                         // own dialog window, so a toast fired while this sheet is open is never
                         // seen. Surface the failure in-sheet too (toast still fires for the
                         // moment right after dismissal).

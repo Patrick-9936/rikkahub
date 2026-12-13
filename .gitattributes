@@ -1,5 +1,10 @@
 # 统一使用 LF 换行
 * text=auto eol=lf
 
-# Baseline Profile 生成文件：标记为文本，统一使用 LF 换行，避免 CRLF 抖动
-app/src/release/generated/baselineProfiles/*.txt text eol=lf
+# 二进制资源不要当文本处理（图片、字体、jar）
+*.png binary
+*.jpg binary
+*.webp binary
+*.ttf binary
+*.otf binary
+*.jar binary

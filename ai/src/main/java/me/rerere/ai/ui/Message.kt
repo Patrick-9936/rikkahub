@@ -339,7 +339,7 @@ fun UIMessage.finishPendingTools(
     val updatedParts = parts.map { part ->
         // Skip tools whose approvalState is ALREADY in a terminal state (Denied, Answered)
         // even though `!isExecuted` is true. Without this skip, a hardline-blocked tool
-        // (Denied with empty output, set by GenerationHandler at hardline-check time)
+        // (Denied with empty output, set by the generation loop at hardline-check time)
         // gets its reason overwritten with "Generation cancelled by user" — losing the
         // safety-floor explanation. Approved+empty stays cancellable: it represents an
         // approval the user granted but the tool never finished executing, so `/stop`

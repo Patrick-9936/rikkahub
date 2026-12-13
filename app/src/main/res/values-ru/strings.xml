@@ -1148,6 +1148,8 @@
   <string name="setting_appearance_font_google_sans">Google Sans Flex</string>
   <string name="setting_appearance_font_onest">Onest</string>
   <string name="setting_appearance_font_golos">Golos Text</string>
+  <string name="setting_appearance_reset_title">Сбросить оформление</string>
+  <string name="setting_appearance_reset_desc">Вернуть плотность, скругления, анимации, контраст, стекло и шрифт к заводским.</string>
   <string name="skills_page_import_from_file">Импортировать из файла</string>
   <string name="skills_page_add_manually">Добавить вручную</string>
   <string name="setting_model_page_tab_model">Модель</string>

@@ -64,6 +64,30 @@ private inline fun <reified T> json(
     decode = { JsonInstant.decodeFromString<T>(it) },
 )
 
+/**
+ * 存成 JSON 字符串，解不出来时退回 [AppearanceSetting.DEFAULT]。
+ *
+ * 外观是手改概率最高的一段 JSON（旧版本写的枚举名、被截断的备份、同步来的半截文件），
+ * 而 [toSettings] 是整份 fold：一个字段抛异常，读盘就退回全默认设置。这里只丢外观。
+ */
+private fun tolerantAppearance(
+    key: Preferences.Key<String>,
+    property: KProperty1<Settings, AppearanceSetting>,
+    set: Settings.(AppearanceSetting) -> Settings,
+) = SettingsField(
+    key,
+    property,
+    set,
+    encode = { JsonInstant.encodeToString(it) },
+    decode = { raw ->
+        runCatching { JsonInstant.decodeFromString<AppearanceSetting>(raw) }
+            .getOrElse { error ->
+                Log.w(TAG, "Failed to decode appearance, using defaults", error)
+                AppearanceSetting.DEFAULT
+            }
+    },
+)
+
 private fun uuid(
     key: Preferences.Key<String>,
     property: KProperty1<Settings, Uuid>,
@@ -140,7 +164,9 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         plain(DYNAMIC_COLOR, Settings::dynamicColor) { copy(dynamicColor = it) },
         plain(THEME_ID, Settings::themeId) { copy(themeId = it) },
         json(CUSTOM_THEMES, Settings::customThemes) { copy(customThemes = it) },
-        json(APPEARANCE_SETTING, Settings::appearance) { copy(appearance = it) },
+        tolerantAppearance(APPEARANCE_SETTING, Settings::appearance) {
+            copy(appearance = it)
+        },
         json(DISPLAY_SETTING, Settings::displaySetting) { copy(displaySetting = it) },
         json(NETWORK_SETTING, Settings::networkSetting) { copy(networkSetting = it) },
         plain(DEVELOPER_MODE, Settings::developerMode) { copy(developerMode = it) },

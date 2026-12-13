@@ -21,6 +21,7 @@ import me.rerere.search.SearchCommonOptions
 import me.rerere.search.SearchServiceOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.uuid.Uuid
 
@@ -62,6 +63,12 @@ class SettingsFieldsTest {
         assertEquals("LOW", stored["fast_model_reasoning_level"])
         assertEquals("""[{"id":"00000000-0000-0000-0000-000000000007","name":"tag"}]""", stored["assistant_tags"])
         assertEquals("""{"resultSize":3}""", stored["search_common"])
+        val appearance = stored["appearance_setting"] as String
+        assertTrue(appearance.contains("\"uiDensity\":\"compact\""))
+        assertTrue(appearance.contains("\"cornerScale\":0.5"))
+        assertTrue(appearance.contains("\"glassLevel\":3"))
+        assertTrue(appearance.contains("\"avatarShape\":\"squircle\""))
+        assertTrue(appearance.contains("\"interfaceFont\":\"onest\""))
     }
 
     @Test
@@ -117,6 +124,19 @@ private val SAMPLE = Settings(
     dynamicColor = false,
     themeId = "custom",
     customThemes = listOf(CustomTheme(id = "theme", name = "Theme")),
+    // 外观每一项都取非默认值：断一个都说明这一段没写进盘/没读回来
+    appearance = AppearanceSetting(
+        uiDensity = UiDensity.COMPACT,
+        cornerScale = 0.5f,
+        motionScale = 0f,
+        glassLevel = 3,
+        contrastLevel = 1f,
+        tabularNumbers = true,
+        hapticsLevel = HapticsLevel.FULL,
+        avatarShape = AvatarShapeOption.SQUIRCLE,
+        listStyle = ListItemStyle.SEPARATED,
+        interfaceFont = InterfaceFont.ONEST,
+    ),
     developerMode = true,
     displaySetting = DisplaySetting(userNickname = "me"),
     networkSetting = NetworkSetting(userAgent = "agent"),
@@ -190,6 +210,7 @@ private val STORED_KEYS = setOf(
     "dynamic_color",
     "theme_id",
     "custom_themes",
+    "appearance_setting",
     "display_setting",
     "network_setting",
     "developer_mode",

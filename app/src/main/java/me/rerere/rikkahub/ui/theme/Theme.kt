@@ -44,6 +44,9 @@ val LocalDarkMode = compositionLocalOf { false }
 
 private val AMOLED_DARK_BACKGROUND = Color(0xFF000000)
 
+/** M3 默认 shape 角色，圆角倍率永远乘在它上面（嵌套主题不会缩两次） */
+private val MaterialBaseShapes = Shapes()
+
 @Serializable
 enum class ColorMode {
     SYSTEM,
@@ -104,8 +107,10 @@ fun RikkahubTheme(
             tabularNumbers = appearance.tabularNumbers,
         )
     }
-    // 圆角倍率：只改 M3 的 Shape 角色，各处写死的 dp 不动
-    val baseShapes = MaterialTheme.shapes
+    // 圆角倍率：只改 M3 的 Shape 角色，各处写死的 dp 不动。
+    // 从 M3 默认 shape 起算而不是当前的 MaterialTheme.shapes：嵌套主题（终端页）会再走一遍
+    // 这段，拿当前值当底会把倍率乘两次。
+    val baseShapes = MaterialBaseShapes
     val density = LocalDensity.current
     val shapes = remember(baseShapes, appearance.cornerScale, density) {
         if (appearance.cornerScale == 1f) baseShapes else baseShapes.scaled(appearance.cornerScale, density)
@@ -169,14 +174,17 @@ fun RikkahubTheme(
     }
 }
 
-/** 预设主题的对比度：只动描边，背景和正文色不变，避免整屏发灰 */
+/** 预设主题的对比度：描边往正文色靠，说明文字也提一档，避免整屏发灰 */
 private fun ColorScheme.withContrast(level: Float): ColorScheme =
     if (level <= 0f) {
         this
     } else {
+        val t = level.coerceIn(0f, 1f)
         copy(
-            outline = lerp(outline, onSurface, level * 0.5f),
-            outlineVariant = lerp(outlineVariant, onSurface, level * 0.5f),
+            outline = lerp(outline, onSurface, t * 0.5f),
+            outlineVariant = lerp(outlineVariant, onSurface, t * 0.5f),
+            // 只动描边的话 0..100% 之间几乎看不出变化，次级正文一起收
+            onSurfaceVariant = lerp(onSurfaceVariant, onSurface, t * 0.35f),
         )
     }
 

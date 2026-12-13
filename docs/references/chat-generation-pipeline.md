@@ -8,9 +8,14 @@
 |----------------------------|-----------------------------|
 | `ChatService`              | 入口与编排层，管理所有会话，对外暴露操作接口      |
 | `ConversationSession`      | 单个会话的状态容器（引用计数、生成 Job、处理状态） |
-| `GenerationHandler`        | 核心生成逻辑，驱动 Step 循环与工具调用      |
+| `ConversationInbox`        | 进入会话历史之前的用户输入与运行时事件队列       |
+| `GenerationLoop`           | 一轮生成的适配层：系统提示、上下文、工具守卫、重试   |
+| `AgentLoop` / `runAgent`   | `:ai` 中的 Step 循环与工具调用（来自 upstream） |
 | `InputMessageTransformer`  | 发送给 API 前对消息列表的变换管道         |
 | `OutputMessageTransformer` | 接收到流式 chunk 后对消息列表的变换管道     |
+
+> `GenerationHandler` 已经不存在：upstream 3.3.x 把 Step 循环收进 `:ai` 的 `AgentLoop`，
+> 由 `runAgent` 驱动；fork 只保留 `GenerationLoop` 作为适配层（见 `docs/AGENT.md`）。
 
 ---
 
@@ -21,48 +26,53 @@
     │
     ▼
 ChatService.sendMessage()
-    ├── 取消上一个 Job（cancel + join）
-    ├── finishInterruptedPendingTools()  // 补全上次被打断的 Tool 输出
-    ├── preprocessUserInputParts()       // 对用户文本执行助手 regex 替换
-    ├── 将 UIMessage(USER) 追加到 Conversation.messageNodes
-    └── handleMessageComplete()
+    ├── ConversationInbox.enqueue()      // 排队，等上一轮结束后再发
+    └── dispatchInbox()
             │
             ▼
-        GenerationHandler.generateText()   ← Flow<GenerationChunk>
-            │  (最多 maxSteps=256 轮循环)
-            │
-            ├─ [若无待处理 Tool] generateInternal()
-            │       ├── 构建 internalMessages
-            │       │       ├── System message（系统提示 + 记忆 + tool.systemPrompt）
-            │       │       ├── limitContext() 按 contextMessageLimit 阶梯式裁剪历史
-            │       │       └── InputTransformers 管道
-            │       ├── 构建 TextGenerationParams
-            │       └── 调用 Provider
-            │               ├── stream=true → providerImpl.streamText() 逐 chunk emit
-            │               └── stream=false → providerImpl.generateText() 一次返回
-            │
-            ├─ 每次收到 chunk → OutputTransformers.transforms() (实时)
-            │                  → OutputTransformers.visualTransforms() → emit GenerationChunk
-            │
-            ├─ 生成完毕 → OutputTransformers.visualTransforms()
-            │           → OutputTransformers.onGenerationFinish()
-            │           → 设置 message.finishedAt
-            │
-            ├─ 检查最新消息中是否有未执行 Tool
-            │       ├── 无 Tool → break（生成结束）
-            │       ├── 有 Tool 且需要审批 → 设为 ToolApprovalState.Pending
-            │       │                        → emit → break（等待用户审批）
-            │       └── 有 Tool 且已审批 → 执行工具（见下）
-            │
-            ├─ 工具执行
-            │       ├── Denied  → 输出 {"error": "denied by user"}
-            │       ├── Answered → 直接使用用户提供的答案
-            │       └── Auto / Approved → toolDef.execute(args)
-            │               ├── 若输出超 32KB 且有 shell 权限 → 截断并写入文件
-            │               └── CancellationException 必须向上传播（不能吞掉）
-            │
-            └─ 将执行结果写回 messages → emit → 继续下一 Step
-                    (Tool 结果内联在 ASSISTANT 消息的 parts 中，不创建 TOOL 角色消息)
+        ChatService.handleMessageComplete()
+            ├── 解析 assistant / model / senderName（按会话自己的 assistantId）
+            ├── 校验 provider 存在且已启用，否则报错而不发请求
+            ├── ChatToolFactory.createTools()  // 本轮可用工具
+            ├── prepareMessagesForGeneration() // 系统提示 + 上下文压缩视图
+            └── GenerationLoop.generateText()  ← Flow<GenerationChunk>
+                    │
+                    ▼
+                runAgent() / AgentLoop   (最多 maxSteps 轮；fork 默认 32，见 ToolRuntimeLimits)
+                    │
+                    ├─ prepareStep()  钩子：构建 internalMessages
+                    │       ├── System message（系统提示 + 记忆 + tool.systemPrompt）
+                    │       ├── 上下文预算裁剪 / 压缩视图
+                    │       └── InputTransformers 管道
+                    │
+                    ├─ 调用 Provider
+                    │       ├── stream=true → providerImpl.streamText() 逐 chunk emit
+                    │       └── stream=false → providerImpl.generateText() 一次返回
+                    │
+                    ├─ 每次收到 chunk → OutputTransformers.transforms() (实时)
+                    │                  → OutputTransformers.visualTransforms() → emit
+                    │
+                    ├─ 生成完毕 → onGenerationFinish() → 设置 message.finishedAt
+                    │
+                    ├─ 检查最新消息中是否有未执行 Tool
+                    │       ├── 无 Tool → break（生成结束）
+                    │       ├── 有 Tool 且需要审批 → ToolApprovalState.Pending → break
+                    │       └── 有 Tool 且已审批 → 执行工具（见下）
+                    │
+                    ├─ 本轮运行时事件（后台命令结束）→ takePendingParts()
+                    │       在下一步请求模型前写进助手消息
+                    │
+                    ├─ 工具执行（AgentToolGuards 包装）
+                    │       ├── Denied  → 输出 {"error": "denied by user"}
+                    │       ├── Answered → 直接使用用户提供的答案
+                    │       └── Auto / Approved → prepareToolForExecution() → execute
+                    │               ├── HARDLINE 检查（HardlineCommandGuard）
+                    │               ├── loop-guard：同一工具同一参数超过阈值 → loop_detected
+                    │               ├── wall-clock 上限 → 超时的工具返回错误
+                    │               └── 输出超 32KB → 截断并写入文件
+                    │
+                    └─ 将执行结果写回 messages → emit → 继续下一 Step
+                            (Tool 结果内联在 ASSISTANT 消息的 parts 中，不创建 TOOL 角色消息)
 
     ▼
 onCompletion（Flow 结束或取消）
@@ -86,11 +96,14 @@ onSuccess
 对用户输入的 `UIMessagePart.Text` 执行 `Assistant.replaceRegexes(scope=USER)`，即助手配置中 `AffectScope.USER`
 的正则替换规则，用于规范化或脱敏输入文本。非文本 Part（图片、文档等）不参与处理。
 
+排队期间消息留在 `ConversationInbox`：`QueuedMessage` 是用户输入，`QueuedNotice` 是运行时事件。
+`inbox.pause()`（`/stop`）之后不会自动开始新一轮，但正在进行的一轮仍会在步骤之间取走通知。
+
 ---
 
 ## 阶段二：InputMessage 变换管道
 
-**时机**：`generateInternal()` 构建 `internalMessages` 后，发送给 API 前调用。
+**时机**：`prepareStep()` 构建 `internalMessages` 后，发送给 API 前调用。
 
 变换器按顺序执行（`fold`），每个变换器接收上一个的输出：
 
@@ -127,7 +140,7 @@ onSuccess
 
 | 变换器                                 | transforms            | visualTransform               | onGenerationFinish |
 |-------------------------------------|-----------------------|-------------------------------|--------------------|
-| `ThinkTagTransformer`               | —                     | ✓（`<think>` → Reasoning Part） | ✓（最终提取）            |
+| `ThinkTagTransformer`               | —                     | ✓（` thinking` → Reasoning Part） | ✓（最终提取）            |
 | `Base64ImageToLocalFileTransformer` | —                     | —                             | ✓（base64 → 本地文件）   |
 | `RegexOutputTransformer`            | ✓（助手 regex OUTPUT 替换） | —                             | —                  |
 
@@ -137,21 +150,21 @@ onSuccess
 
 ### 工具注册顺序
 
-`handleMessageComplete()` 中按如下顺序构建工具列表：
+工具集合由 `ChatToolFactory.createTools()` 一次性构建，`GenerationLoop` 再为其套上守卫：
 
-1. **Search Tools**（`createSearchTools`）— 当 `settings.enableWebSearch = true` 时
-2. **Local Tools**（`localTools.getTools(assistant.localTools)`）— 按助手配置启用：
-  - `JavascriptEngine`：执行 JS 代码片段
-  - `TimeInfo`：获取当前时间
-  - `Clipboard`：读写剪贴板
-  - `Tts`：文字转语音
-  - `AskUser`：向用户提问（需审批）
-  - `ScreenTime`：获取屏幕使用时间
-3. **Conversation Tools**（`createConversationTools`）— `enableRecentChatsReference = true` 时，查询历史对话
-4. **Workspace Tools**（`createWorkspaceToolsIfReady`）— Workspace Shell 就绪时注入，含 `workspace_shell`
-5. **Skill Tools**（`createSkillTools`）— 助手启用的 Skill 列表
-6. **MCP Tools** — 所有已连接 MCP 服务器的工具，命名格式 `mcp__{serverName}__{toolName}`
-7. **Memory Tools**（`buildMemoryTools`，内置于 GenerationHandler）— `enableMemory = true` 时，支持记忆的增删改
+1. **Memory Tools**（`buildMemoryTools`）— `assistant.enableMemory = true` 时，支持记忆的增删改
+2. **Search Tools**（`createSearchTools`）— `assistant.enableWebSearch = true` 且模型没有内置搜索时
+3. **Local Tools**（`localTools.getTools(assistant.localTools)`）— 按助手配置启用：
+   - `JavascriptEngine`：执行 JS 代码片段
+   - `TimeInfo`：获取当前时间
+   - `Clipboard`：读写剪贴板
+   - `Tts`：文字转语音
+   - `AskUser`：向用户提问（需审批）
+   - `ScreenTime`：获取屏幕使用时间
+4. **Conversation Tools**（`createConversationTools`）— `enableRecentChatsReference = true` 时，查询历史对话
+5. **Workspace Tools**（`createWorkspaceToolsIfReady`）— Workspace Shell 就绪时注入，含 `workspace_shell`
+6. **Skill Tools**（`createSkillTools`）— 助手启用的 Skill 列表
+7. **MCP Tools** — 所有已连接 MCP 服务器的工具，命名格式 `mcp__{serverName}__{toolName}`
 
 ### 工具审批状态机
 
@@ -164,7 +177,7 @@ Pending ──── 用户操作 ────► Approved → 执行工具
                        ──► Answered → 使用用户提供的文本作为结果
 ```
 
-审批流程由 `ChatService.handleToolApproval()` 触发，更新状态后重新调用 `handleMessageComplete()`，`GenerationHandler` 检测到
+审批流程由 `ChatService.handleToolApproval()` 触发，更新状态后重新进入生成；`AgentLoop` 检测到
 `canResumeExecution` 的 Tool 后直接跳过本轮生成，进入工具执行阶段。
 
 ### 工具输出截断
@@ -207,12 +220,20 @@ Live Update 通知内容根据当前生成状态动态更新：
 ## 关键文件路径
 
 ```
+ai/src/main/java/me/rerere/ai/
+├── agent/
+│   ├── Agent.kt                    # AgentRequest / AgentHooks / runAgent
+│   └── AgentLoop.kt                # Step 循环、工具执行、审批与 resume
 app/src/main/java/me/rerere/rikkahub/
 ├── service/
 │   ├── ChatService.kt              # 编排入口
-│   └── ConversationSession.kt      # 会话状态容器
+│   ├── ConversationSession.kt      # 会话状态容器
+│   └── ConversationInbox.kt        # 用户输入 / 运行时事件队列
 └── data/ai/
-    ├── GenerationHandler.kt        # 核心生成逻辑
+    ├── GenerationLoop.kt           # 适配层：钩子、守卫、重试
+    ├── agent/
+    │   ├── AgentToolGuards.kt      # 审批、hardline、loop-guard、超时、截断
+    │   └── StreamGuards.kt         # 流重试、空流检测
     ├── transformers/
     │   ├── Transformer.kt          # 接口定义与扩展函数
     │   ├── PromptInjectionTransformer.kt
@@ -226,11 +247,12 @@ app/src/main/java/me/rerere/rikkahub/
     │   ├── PlaceholderTransformer.kt
     │   └── WorkspaceReminderTransformer.kt
     └── tools/
+        ├── ChatToolFactory.kt      # 本轮工具集合的组装
+        ├── LocalTools.kt           # 本地工具注册表
         ├── SearchTools.kt
         ├── ConversationTools.kt
         ├── WorkspaceTools.kt
         ├── SkillsTools.kt
         ├── MemoryTools.kt
-        └── local/
-            └── LocalTools.kt       # 本地工具注册表
+        └── local/                  # 各工具实现
 ```

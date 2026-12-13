@@ -24,6 +24,23 @@ sandboxing and remote control.
 
 ---
 
+## What this fork adds over upstream
+
+Upstream is the chat client. Everything below is fork-only, and each row is described in
+[Features](#features) further down.
+
+| Area | What the fork adds |
+|---|---|
+| Agent layer | 130+ on-device tools behind a three-layer safety model, sub-agents with their own context and model, context compaction |
+| Phone Use | Screen control through an accessibility service with a live floating overlay (Android 11+, GitHub build only) |
+| Automation | AI-authored workflows (19 triggers, 14 conditions) plus cron and `@every Ns` schedules that survive reboots |
+| Appearance | Interface font choice (Google Sans Flex, Onest, Golos Text), tabular numbers, preset themes, liquid-glass surfaces and springy motion across the UI |
+| Web dashboard | The Ktor-hosted web UI renders answers as live charts (recharts), animated numbers (number-flow) and layout transitions (motion) |
+| Telegram | Approvals, multiple-choice questions, attachments both ways, proxy support, honest bot restart on Android 12+ |
+| Remote control | SSH workspaces with a real terminal, credentials encrypted in the Android Keystore, background commands that outlive a turn |
+
+---
+
 ## Features
 
 ### Device control
@@ -31,7 +48,7 @@ sandboxing and remote control.
 Tap, swipe, scroll, type, take screenshots, open apps, adjust brightness and volume, post
 notifications, read battery, Wi-Fi, signal, location and sensors, read contacts and SMS, send SMS, set
 wallpaper, read and write NFC tags, sign and encrypt with the Android Keystore, access external
-storage and SD cards, and manage ZIP archives. **80+ tools**, all of them off by default.
+storage and SD cards, and manage ZIP archives. **130+ tools**, all of them off by default.
 
 ### Phone Use
 
@@ -87,7 +104,7 @@ processes that return a PID instead of hanging the turn.
 
 Sub-agents with their own context and model, context compaction that survives long runs, file-based
 memory with consolidation, skills as Markdown playbooks, MCP servers, a built-in Doctor that audits
-permissions and services and can repair them, media playback, and 19 search engines with a keyless
+permissions and services and can repair them, media playback, and 21 search engines with a keyless
 fallback.
 
 ---
@@ -113,10 +130,11 @@ log files, cloud backups skip saved keys, and the Telegram bot answers nobody ou
 **[Download the latest APK](https://github.com/Patrick-9936/rikkahub/releases/latest)** — signed with the
 same key on every build, so updates install over each other.
 
-- `rikkahub-agent-<version>-arm64-v8a.apk` — единственный нужный файл: arm64 покрывает все
-  телефоны и планшеты. Эмуляторы собираются из debug-варианта.
+- `rikkahub-agent-<version>-arm64-v8a.apk` — the only file you need: arm64 covers every
+  phone and tablet. Emulators run the debug variant, which is built locally.
 
-Package id is `excp.rikkahub`, so it installs alongside upstream RikkaHub. Android 8.0+ (API 26).
+Package id is `excp.rikkahub`, so it installs alongside upstream RikkaHub. Android 8.0+ (API 26),
+target SDK 37. Current version: **3.3.4-agent.3**.
 
 ---
 
@@ -131,12 +149,17 @@ cd rikkahub
 ./gradlew assembleRelease
 ```
 
+The build installs and compiles the web dashboard itself through the `installWebUiDeps` and
+`buildWebUi` tasks (`bun install` for the lockfile, `pnpm run build` for the output), so both
+must be on `PATH` — nothing has to be run in `web-ui/` by hand.
+
 `local.properties` may contain the signing config (`storeFile`, `storePassword`, `keyAlias`,
 `keyPassword`); without it the release build is produced unsigned. Unlike upstream, this fork does not
 need `google-services.json` — Firebase and Crashlytics were removed to keep the build free of Google
 account plumbing.
 
-Every push to a branch runs the **Build APK** workflow, which compiles and uploads a release artifact.
+Every push to `master`, to an `agent-*` branch, and every `agent-v*` tag runs the **Build APK**
+workflow, which compiles and uploads a release artifact (arm64 only).
 
 ---
 

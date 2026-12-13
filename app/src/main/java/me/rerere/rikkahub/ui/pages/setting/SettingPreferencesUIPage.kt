@@ -307,6 +307,16 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
             }
 
             item {
+                CardGroup {
+                    item(
+                        onClick = { updateAppearance { AppearanceSetting.DEFAULT } },
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_reset_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_reset_desc)) },
+                    )
+                }
+            }
+
+            item {
                 CardGroup(
                     title = { Text(stringResource(R.string.setting_page_message_display_settings)) },
                 ) {

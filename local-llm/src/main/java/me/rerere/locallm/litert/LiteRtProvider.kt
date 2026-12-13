@@ -528,11 +528,11 @@ class LiteRtProvider(
                         }
 
                         is StreamEvent.ToolCalls -> {
-                            // Republish as ordinary tool parts. GenerationHandler picks these
+                            // Republish as ordinary tool parts. The generation loop picks these
                             // up and runs its HARDLINE -> approval -> timeout pipeline, then
                             // re-invokes this provider with the results in the history. The
                             // SDK gives no call id, so mint one that is unique within the
-                            // stream. GenerationHandler matches parts by it.
+                            // stream. The loop matches parts by it.
                             event.calls.forEach { call ->
                                 val id = "$streamId-tool-${toolCallCount++}"
                                 Log.i(TAG, "model requested tool '${call.name}' (id=$id)")
@@ -745,7 +745,7 @@ class LiteRtProvider(
             )
         }
 
-        // Anything else — keep the original; GenerationHandler's wrapper already
+        // Anything else — keep the original; the generation loop's wrapper already
         // strips the stack trace from the LLM-facing envelope.
         return t
     }

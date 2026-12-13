@@ -188,7 +188,7 @@ sealed class UIMessagePart {
         val output: List<UIMessagePart> = emptyList(),
         val approvalState: ToolApprovalState = ToolApprovalState.Auto,
         /**
-         * Unix-millisecond timestamp set by [GenerationHandler] right before it actually
+         * Unix-millisecond timestamp set by the generation loop right before it actually
          * starts running the tool's `execute` body. Persisted before execution begins so
          * that on a process kill mid-execute, the post-restart replay can detect that a
          * previous attempt started but didn't complete (output is empty + this is set)

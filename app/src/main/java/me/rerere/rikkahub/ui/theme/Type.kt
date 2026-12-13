@@ -17,63 +17,48 @@ val Typography = Typography()
 // Set of Material typography styles to start with
 //val Typography = Typography(
 //    displayLargeEmphasized = base.displayLargeEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Display.Emphasized.Large,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    displayMediumEmphasized = base.displayMediumEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Display.Emphasized.Medium,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    displaySmallEmphasized = base.displaySmallEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Display.Emphasized.Large,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    headlineLargeEmphasized = base.headlineLargeEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Headline.Emphasized.Large,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    headlineMediumEmphasized = base.headlineMediumEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Headline.Emphasized.Medium,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    headlineSmallEmphasized = base.headlineSmallEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Headline.Emphasized.Large,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    titleLargeEmphasized = base.titleLargeEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Title.Emphasized.Large,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    titleMediumEmphasized = base.titleMediumEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Title.Emphasized.Medium,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    titleSmallEmphasized = base.titleSmallEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Title.Emphasized.Small,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    bodyLargeEmphasized = base.bodyLargeEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Body.Emphasized.Large,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    bodyMediumEmphasized = base.bodyMediumEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Body.Emphasized.Medium,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    bodySmallEmphasized = base.bodySmallEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Body.Emphasized.Small,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    labelLargeEmphasized = base.labelLargeEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Label.Emphasized.Large,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    labelMediumEmphasized = base.labelMediumEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Label.Emphasized.Medium,
 //        fontWeight = FontWeight.Bold
 //    ),
 //    labelSmallEmphasized = base.labelSmallEmphasized.copy(
-//        fontFamily = GoogleSansFlex.Label.Emphasized.Small,
 //        fontWeight = FontWeight.Bold
 //    ),
 //)
@@ -82,7 +67,7 @@ val Typography = Typography()
  * 变体字体按字重各建一份 [Font]。
  *
  * Compose 对可变字体不会自动把 [FontWeight] 写进 wght 轴，所以每个常用字重单独声明一次
- * （和 [GoogleSansFlex] 的做法一致），粗体才不会渲染成常规体。
+ * （和 the former Google Sans Flex helper 的做法一致），粗体才不会渲染成常规体。
  */
 @OptIn(ExperimentalTextApi::class)
 private fun variableFontFamily(resId: Int): FontFamily = FontFamily(
