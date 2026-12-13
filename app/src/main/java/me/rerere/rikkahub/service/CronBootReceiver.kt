@@ -16,6 +16,7 @@ import me.rerere.rikkahub.data.repository.ScheduledJobRepository
 import me.rerere.rikkahub.data.repository.ScheduledJobRunRepository
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import android.util.Log
 
 /**
  * Re-schedules every enabled cron job after device reboot or app upgrade. Also:
