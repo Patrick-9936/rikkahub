@@ -51,6 +51,7 @@ import me.rerere.hugeicons.stroke.Repeat
 import me.rerere.hugeicons.stroke.Zap
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.findModelById
+import me.rerere.rikkahub.ui.components.ui.AnimatedValueText
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.utils.formatNumber
 import me.rerere.rikkahub.utils.toFixed
@@ -113,7 +114,7 @@ fun ChatMessageNerdLine(
                     if (stats.tps != null) {
                         StatsItem(
                             icon = { StatsIcon(HugeIcons.Zap, stringResource(R.string.chat_message_usage_speed)) },
-                            content = { Text(text = "${stats.tps.toFixed(1)} tok/s") }
+                            content = { AnimatedValueText(text = "${stats.tps.toFixed(1)} tok/s") }
                         )
                     }
                     StatsItem(
@@ -131,7 +132,7 @@ fun ChatMessageNerdLine(
                     if (cost != null && cost > 0.0) {
                         StatsItem(
                             icon = { StatsIcon(HugeIcons.CoinsDollar, stringResource(R.string.accessibility_cost)) },
-                            content = { Text(text = formatCost(cost)) }
+                            content = { AnimatedValueText(text = formatCost(cost)) }
                         )
                     }
                 }

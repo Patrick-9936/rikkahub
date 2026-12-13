@@ -50,8 +50,16 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Delete02
 import me.rerere.hugeicons.stroke.FileImport
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.datastore.AppearanceSetting
+import me.rerere.rikkahub.data.datastore.AvatarShapeOption
+import me.rerere.rikkahub.data.datastore.CORNER_SCALE_RANGE
 import me.rerere.rikkahub.data.datastore.ChatFontFamily
 import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.data.datastore.GLASS_LEVEL_RANGE
+import me.rerere.rikkahub.data.datastore.HapticsLevel
+import me.rerere.rikkahub.data.datastore.InterfaceFont
+import me.rerere.rikkahub.data.datastore.ListItemStyle
+import me.rerere.rikkahub.data.datastore.UiDensity
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FileUtils
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -59,6 +67,7 @@ import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.components.ui.CardGroupValue
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceButtons
+import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.theme.CustomColors
@@ -69,6 +78,7 @@ import org.koin.androidx.compose.koinViewModel
 @Composable
 fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val appearance = settings.appearance
     var displaySetting by remember(settings) { mutableStateOf(settings.displaySetting) }
     val context = LocalContext.current
     val toaster = LocalToaster.current
@@ -78,6 +88,11 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
     fun updateDisplaySetting(setting: DisplaySetting) {
         displaySetting = setting
         vm.updateSettings { it.copy(displaySetting = setting) }
+    }
+
+    // 外观设置不需要本地副本：这些控件都直接读 flow，写回去走 latest-settings 的 transform
+    fun updateAppearance(transform: (AppearanceSetting) -> AppearanceSetting) {
+        vm.updateSettings { it.copy(appearance = transform(it.appearance)) }
     }
 
     val importSuccessMsg = stringResource(R.string.setting_display_page_custom_font_import_success)
@@ -129,6 +144,168 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
             contentPadding = contentPadding + PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // 外观：密度/圆角/对比度/列表/头像/动画/震动/玻璃/字体
+            // 每一项都有默认值且默认等于改动前的样子，所以这一组默认是「不需要动」的状态
+            item {
+                CardGroup(
+                    title = { Text(stringResource(R.string.setting_page_appearance_section)) },
+                ) {
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_density_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_density_desc)) },
+                    ) {
+                        ConnectedChoiceButtons(
+                            options = UiDensity.entries,
+                            selected = appearance.uiDensity,
+                            onSelect = { density -> updateAppearance { it.copy(uiDensity = density) } },
+                        ) { option, selected ->
+                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
+                        }
+                    }
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_corner_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_corner_desc)) },
+                        trailingContent = { CardGroupValue("${(appearance.cornerScale * 100).roundToInt()}%") },
+                    ) {
+                        Slider(
+                            value = appearance.cornerScale,
+                            onValueChange = { value -> updateAppearance { it.copy(cornerScale = value) } },
+                            valueRange = CORNER_SCALE_RANGE,
+                            steps = 9,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_contrast_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_contrast_desc)) },
+                        trailingContent = { CardGroupValue("${(appearance.contrastLevel * 100).roundToInt()}%") },
+                    ) {
+                        Slider(
+                            value = appearance.contrastLevel,
+                            onValueChange = { value -> updateAppearance { it.copy(contrastLevel = value) } },
+                            valueRange = 0f..1f,
+                            steps = 1,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_list_style_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_list_style_desc)) },
+                    ) {
+                        ConnectedChoiceButtons(
+                            options = ListItemStyle.entries,
+                            selected = appearance.listStyle,
+                            onSelect = { style -> updateAppearance { it.copy(listStyle = style) } },
+                        ) { option, selected ->
+                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
+                        }
+                    }
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_avatar_shape_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_avatar_shape_desc)) },
+                    ) {
+                        ConnectedChoiceButtons(
+                            options = AvatarShapeOption.entries,
+                            selected = appearance.avatarShape,
+                            onSelect = { shape -> updateAppearance { it.copy(avatarShape = shape) } },
+                        ) { option, selected ->
+                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
+                        }
+                    }
+                }
+            }
+
+            item {
+                CardGroup(
+                    title = { Text(stringResource(R.string.setting_appearance_motion_section)) },
+                ) {
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_motion_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_motion_desc)) },
+                        trailingContent = { CardGroupValue("${(appearance.motionScale * 100).roundToInt()}%") },
+                    ) {
+                        Slider(
+                            value = appearance.motionScale,
+                            onValueChange = { value -> updateAppearance { it.copy(motionScale = value) } },
+                            valueRange = 0f..1f,
+                            steps = 3,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_haptics_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_haptics_desc)) },
+                    ) {
+                        ConnectedChoiceButtons(
+                            options = HapticsLevel.entries,
+                            selected = appearance.hapticsLevel,
+                            onSelect = { level -> updateAppearance { it.copy(hapticsLevel = level) } },
+                        ) { option, selected ->
+                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
+                        }
+                    }
+                    switchItem(
+                        checked = appearance.tabularNumbers,
+                        onCheckedChange = { enabled -> updateAppearance { it.copy(tabularNumbers = enabled) } },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_tabular_desc)) },
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_tabular_title)) },
+                    )
+                }
+            }
+
+            item {
+                CardGroup(
+                    title = { Text(stringResource(R.string.setting_appearance_glass_section)) },
+                ) {
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_glass_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_glass_desc)) },
+                        trailingContent = {
+                            CardGroupValue(
+                                if (appearance.glassLevel <= 0) {
+                                    stringResource(R.string.setting_appearance_glass_off)
+                                } else {
+                                    "${appearance.glassLevel} / ${GLASS_LEVEL_RANGE.last}"
+                                }
+                            )
+                        },
+                    ) {
+                        Slider(
+                            value = appearance.glassLevel.toFloat(),
+                            onValueChange = { value ->
+                                val level = value.roundToInt()
+                                if (level != appearance.glassLevel) {
+                                    updateAppearance { it.copy(glassLevel = level) }
+                                }
+                            },
+                            valueRange = GLASS_LEVEL_RANGE.first.toFloat()..GLASS_LEVEL_RANGE.last.toFloat(),
+                            steps = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+
+            item {
+                CardGroup(
+                    title = { Text(stringResource(R.string.setting_appearance_font_section)) },
+                ) {
+                    formItem(
+                        headlineContent = { Text(stringResource(R.string.setting_appearance_font_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_appearance_font_desc)) },
+                    ) {
+                        ConnectedChoiceButtons(
+                            options = InterfaceFont.entries,
+                            selected = appearance.interfaceFont,
+                            onSelect = { font -> updateAppearance { it.copy(interfaceFont = font) } },
+                            minHeight = 56.dp,
+                        ) { option, selected ->
+                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
+                        }
+                    }
+                }
+            }
+
             item {
                 CardGroup(
                     title = { Text(stringResource(R.string.setting_page_message_display_settings)) },
@@ -373,6 +550,52 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
         }
     }
 }
+
+@Composable
+private fun UiDensity.labelUI(): String = stringResource(
+    when (this) {
+        UiDensity.COMPACT -> R.string.setting_appearance_density_compact
+        UiDensity.NORMAL -> R.string.setting_appearance_density_normal
+        UiDensity.COMFORTABLE -> R.string.setting_appearance_density_comfortable
+    }
+)
+
+@Composable
+private fun ListItemStyle.labelUI(): String = stringResource(
+    when (this) {
+        ListItemStyle.CARDS -> R.string.setting_appearance_list_style_cards
+        ListItemStyle.FLAT -> R.string.setting_appearance_list_style_flat
+        ListItemStyle.SEPARATED -> R.string.setting_appearance_list_style_separated
+    }
+)
+
+@Composable
+private fun AvatarShapeOption.labelUI(): String = stringResource(
+    when (this) {
+        AvatarShapeOption.CIRCLE -> R.string.setting_appearance_avatar_circle
+        AvatarShapeOption.SQUIRCLE -> R.string.setting_appearance_avatar_squircle
+        AvatarShapeOption.ROUNDED_SQUARE -> R.string.setting_appearance_avatar_rounded_square
+    }
+)
+
+@Composable
+private fun HapticsLevel.labelUI(): String = stringResource(
+    when (this) {
+        HapticsLevel.OFF -> R.string.setting_appearance_haptics_off
+        HapticsLevel.LIGHT -> R.string.setting_appearance_haptics_light
+        HapticsLevel.FULL -> R.string.setting_appearance_haptics_full
+    }
+)
+
+@Composable
+private fun InterfaceFont.labelUI(): String = stringResource(
+    when (this) {
+        InterfaceFont.SYSTEM -> R.string.setting_appearance_font_system
+        InterfaceFont.GOOGLE_SANS -> R.string.setting_appearance_font_google_sans
+        InterfaceFont.ONEST -> R.string.setting_appearance_font_onest
+        InterfaceFont.GOLOS -> R.string.setting_appearance_font_golos
+    }
+)
 
 private val CustomFontMimeTypesUI = arrayOf(
     "font/*",

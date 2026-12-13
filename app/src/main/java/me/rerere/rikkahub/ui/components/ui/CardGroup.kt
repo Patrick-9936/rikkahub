@@ -43,9 +43,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
+import me.rerere.rikkahub.data.datastore.ListItemStyle
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.theme.LocalListItemStyle
 
 private val CardGroupCorner = 20.dp
 private val CardGroupItemSpacing = 2.dp
@@ -165,10 +168,25 @@ fun CardGroupScope.switchItem(
 )
 
 // 分组里第 index 项的形状，给不方便走 CardGroup 的列表（比如可拖拽排序的）用
-fun cardGroupItemShape(index: Int, count: Int): Shape {
+fun cardGroupItemShape(
+    index: Int,
+    count: Int,
+    style: ListItemStyle = ListItemStyle.CARDS,
+): Shape {
+    // 分离式/平铺式里每项都是独立整块，不再拼成一张卡
+    if (style != ListItemStyle.CARDS) {
+        return RoundedCornerShape(CardGroupCorner)
+    }
     val top = if (index == 0) CardGroupCorner else CardGroupInnerCorner
     val bottom = if (index == count - 1) CardGroupCorner else CardGroupInnerCorner
     return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
+/** 相邻两项之间的空隙：拼成一张卡时贴在一起，分开时留出呼吸位置 */
+private fun listItemSpacing(style: ListItemStyle): Dp = when (style) {
+    ListItemStyle.CARDS -> CardGroupItemSpacing
+    ListItemStyle.FLAT -> 2.dp
+    ListItemStyle.SEPARATED -> 10.dp
 }
 
 // 列表项开头带圆形底色的图标
@@ -230,10 +248,11 @@ private fun CardGroupFormItem(
     formContent: @Composable ColumnScope.() -> Unit,
     count: Int,
     index: Int,
+    style: ListItemStyle,
 ) {
     Surface(
         modifier = item.modifier.fillMaxWidth(),
-        shape = cardGroupItemShape(index, count),
+        shape = cardGroupItemShape(index, count, style),
         color = CustomColors.listItemColors.containerColor,
     ) {
         Column(
@@ -275,6 +294,7 @@ private fun CardGroupListItem(
     item: CardGroupItem,
     count: Int,
     index: Int,
+    style: ListItemStyle,
 ) {
     val isFirst = index == 0
     val isLast = index == count - 1
@@ -282,12 +302,14 @@ private fun CardGroupListItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
+    // 分离式每项独立成块，首尾/按压都不再张开圆角
+    val expandsOnPress = style == ListItemStyle.CARDS
     val topCorner by animateDpAsState(
-        targetValue = if (isPressed || count == 1 || isFirst) CardGroupCorner else CardGroupInnerCorner,
+        targetValue = if (expandsOnPress && (isPressed || count == 1 || isFirst)) CardGroupCorner else if (expandsOnPress) CardGroupInnerCorner else CardGroupCorner,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
     )
     val bottomCorner by animateDpAsState(
-        targetValue = if (isPressed || count == 1 || isLast) CardGroupCorner else CardGroupInnerCorner,
+        targetValue = if (expandsOnPress && (isPressed || count == 1 || isLast)) CardGroupCorner else if (expandsOnPress) CardGroupInnerCorner else CardGroupCorner,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
     )
 
@@ -347,15 +369,17 @@ fun CardGroup(
             }
         }
         val count = scope.items.size
+        val style = LocalListItemStyle.current
+        val spacing = listItemSpacing(style)
         scope.items.fastForEachIndexed { index, item ->
             val formContent = item.formContent
             if (formContent != null) {
-                CardGroupFormItem(item = item, formContent = formContent, count = count, index = index)
+                CardGroupFormItem(item = item, formContent = formContent, count = count, index = index, style = style)
             } else {
-                CardGroupListItem(item = item, count = count, index = index)
+                CardGroupListItem(item = item, count = count, index = index, style = style)
             }
             if (index != count - 1) {
-                Spacer(modifier = Modifier.height(CardGroupItemSpacing))
+                Spacer(modifier = Modifier.height(spacing))
             }
         }
     }

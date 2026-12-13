@@ -194,6 +194,8 @@ private fun Settings.withValuesInRange(): Settings = copy(
     contextCompactionTargetTokensK = contextCompactionTargetTokensK?.coerceIn(1, Int.MAX_VALUE / 1_000),
     responseStreamMaxRetries = responseStreamMaxRetries.coerceIn(0, 10),
     autoCompressThreshold = autoCompressThreshold.coerceIn(AUTO_COMPRESS_THRESHOLD_RANGE),
+    // 外观的几个倍率/等级：滑块给的是连续值，盘上的值也要能兜住手改过的 JSON
+    appearance = appearance.normalized(),
 )
 
 /** 自动压缩触发比例的可选范围，设置页的滑块也用它 */

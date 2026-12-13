@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
@@ -63,10 +62,13 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.ai.UsageSource
 import me.rerere.rikkahub.data.db.dao.SourceUsage
 import me.rerere.rikkahub.ui.components.nav.BackButton
+import me.rerere.rikkahub.ui.components.ui.AnimatedValue
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceButtons
 import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
 import me.rerere.rikkahub.ui.theme.CustomColors
+import me.rerere.rikkahub.ui.theme.LocalMotionScale
 import me.rerere.rikkahub.utils.plus
+import me.rerere.ui.components.motion.ShimmerSkeleton
 import org.koin.androidx.compose.koinViewModel
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -102,14 +104,7 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
         containerColor = CustomColors.topBarColors.containerColor,
     ) { padding ->
         if (stats.isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
+            StatsLoadingSkeleton(modifier = Modifier.padding(padding))
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -167,6 +162,47 @@ fun StatsPage(vm: StatsVM = koinViewModel()) {
                 }
             }
         }
+    }
+}
+
+// 加载态用骨架块铺出真实的版式，比一个居中转圈更少「跳版」
+@Composable
+private fun StatsLoadingSkeleton(modifier: Modifier = Modifier) {
+    val motionScale = LocalMotionScale.current
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ShimmerSkeleton(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(160.dp),
+            shape = MaterialTheme.shapes.large,
+            motionScale = motionScale,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            repeat(2) {
+                ShimmerSkeleton(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(104.dp),
+                    shape = MaterialTheme.shapes.large,
+                    motionScale = motionScale,
+                )
+            }
+        }
+        ShimmerSkeleton(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(104.dp),
+            shape = MaterialTheme.shapes.large,
+            motionScale = motionScale,
+        )
     }
 }
 
@@ -356,12 +392,16 @@ private fun StatsGrid(stats: AppStats, modifier: Modifier = Modifier) {
                 icon = HugeIcons.ChartColumn,
                 label = stringResource(R.string.stats_page_total_conversations),
                 value = formatCount(stats.totalConversations.toLong()),
+                animatedValue = stats.totalConversations.toLong(),
+                format = ::formatCount,
             )
             StatCard(
                 modifier = Modifier.weight(1f),
                 icon = HugeIcons.Message01,
                 label = stringResource(R.string.stats_page_total_messages),
                 value = formatCount(stats.totalMessages.toLong()),
+                animatedValue = stats.totalMessages.toLong(),
+                format = ::formatCount,
             )
         }
         StatCard(
@@ -369,6 +409,8 @@ private fun StatsGrid(stats: AppStats, modifier: Modifier = Modifier) {
             icon = HugeIcons.Rocket01,
             label = stringResource(R.string.stats_page_launch_count),
             value = formatCount(stats.launchCount.toLong()),
+            animatedValue = stats.launchCount.toLong(),
+            format = ::formatCount,
         )
     }
 }
@@ -432,12 +474,16 @@ private fun UsageTotalsGrid(usage: UsageStats, modifier: Modifier = Modifier) {
                 icon = HugeIcons.Upload02,
                 label = stringResource(R.string.stats_page_input_tokens),
                 value = formatTokens(totals.promptTokens),
+                animatedValue = totals.promptTokens,
+                format = ::formatTokens,
             )
             StatCard(
                 modifier = Modifier.weight(1f),
                 icon = HugeIcons.Download04,
                 label = stringResource(R.string.stats_page_output_tokens),
                 value = formatTokens(totals.completionTokens),
+                animatedValue = totals.completionTokens,
+                format = ::formatTokens,
             )
         }
         Row(
@@ -449,6 +495,8 @@ private fun UsageTotalsGrid(usage: UsageStats, modifier: Modifier = Modifier) {
                 icon = HugeIcons.Zap,
                 label = stringResource(R.string.stats_page_cached_tokens),
                 value = formatTokens(totals.cachedTokens),
+                animatedValue = totals.cachedTokens,
+                format = ::formatTokens,
             )
             StatCard(
                 modifier = Modifier.weight(1f),
@@ -517,9 +565,10 @@ private fun UsageReadout(label: String, promptTokens: Long, cachedTokens: Long, 
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(
-            text = formatTokens(promptTokens + completionTokens),
+        AnimatedValue(
+            value = promptTokens + completionTokens,
             style = MaterialTheme.typography.headlineSmall,
+            format = ::formatTokens,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             listOf(
@@ -737,6 +786,9 @@ private fun StatCard(
     icon: ImageVector,
     label: String,
     value: String,
+    // 传了数值就走数字滚动，字符串只当格式化的说明
+    animatedValue: Long? = null,
+    format: (Long) -> String = { value },
 ) {
     Card(modifier = modifier, colors = CustomColors.cardColorsOnSurfaceContainer) {
         Column(
@@ -749,10 +801,18 @@ private fun StatCard(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
             )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineSmall,
-            )
+            if (animatedValue != null) {
+                AnimatedValue(
+                    value = animatedValue,
+                    style = MaterialTheme.typography.headlineSmall,
+                    format = format,
+                )
+            } else {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall,

@@ -13,11 +13,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.ui.theme.LocalLiquidGlassBackdrop
 
 // 顶部栏按钮的浮动胶囊容器，背景效果与底部输入框保持一致；
 // 背景单独一层，按 [showBackground] 淡入淡出，按钮本身始终显示
@@ -46,10 +46,15 @@ fun ChatTopBarCapsule(
                         displaySetting = displaySetting,
                         containerColor = containerColor,
                         shape = CircleShape,
+                        glassBackdrop = LocalLiquidGlassBackdrop.current,
                     ),
                 shape = CircleShape,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                color = if (displaySetting.enableBlurEffect) Color.Transparent else containerColor,
+                color = glassContainerColor(
+                    displaySetting = displaySetting,
+                    containerColor = containerColor,
+                    glassBackdrop = LocalLiquidGlassBackdrop.current,
+                ),
                 content = {},
             )
         }

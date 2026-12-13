@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.MediaType
@@ -14,6 +16,7 @@ import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,6 +117,8 @@ import me.rerere.rikkahub.ui.context.LocalASRState
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.ChatInputState
+import me.rerere.rikkahub.ui.modifier.springyPress
+import me.rerere.rikkahub.ui.theme.LocalLiquidGlassBackdrop
 import me.rerere.rikkahub.utils.SoundEffectPlayer
 import org.koin.compose.koinInject
 import me.rerere.rikkahub.ui.pages.chat.VoicePhase
@@ -248,11 +253,16 @@ fun ChatInput(
                         displaySetting = settings.displaySetting,
                         containerColor = containerColor,
                         shape = containerShape,
+                        glassBackdrop = LocalLiquidGlassBackdrop.current,
                     ),
                 shape = containerShape,
                 tonalElevation = 0.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                color = if (settings.displaySetting.enableBlurEffect) Color.Transparent else containerColor,
+                color = glassContainerColor(
+                    displaySetting = settings.displaySetting,
+                    containerColor = containerColor,
+                    glassBackdrop = LocalLiquidGlassBackdrop.current,
+                ),
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -388,6 +398,7 @@ fun ChatInput(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SendButton(
     loading: Boolean,
@@ -407,13 +418,17 @@ private fun SendButton(
         empty -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         else -> MaterialTheme.colorScheme.onPrimary
     }
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(30.dp)
             .testTag("chat_send_button")
             .clip(CircleShape)
+            .springyPress(interactionSource)
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
                 enabled = showStop || !empty,
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -462,12 +477,17 @@ private fun ActionIconButton(
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    // 按压回弹 + 震动走外观设置；同一个 source 交给 Surface 才能读到按压状态
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(30.dp),
+        modifier = Modifier
+            .size(30.dp)
+            .springyPress(interactionSource),
         shape = CircleShape,
         tonalElevation = 0.dp,
         color = Color.Transparent,
+        interactionSource = interactionSource,
     ) {
         Box(
             modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center

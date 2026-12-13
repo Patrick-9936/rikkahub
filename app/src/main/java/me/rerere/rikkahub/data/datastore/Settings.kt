@@ -43,6 +43,8 @@ data class Settings(
     val dynamicColor: Boolean = true,
     val themeId: String = PresetThemes[0].id,
     val customThemes: List<CustomTheme> = emptyList(),
+    /** 外观（密度/圆角/动画/玻璃/字体），见 [AppearanceSetting] */
+    val appearance: AppearanceSetting = AppearanceSetting(),
     val developerMode: Boolean = false,
     val displaySetting: DisplaySetting = DisplaySetting(),
     val networkSetting: NetworkSetting = NetworkSetting(),

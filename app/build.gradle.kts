@@ -253,6 +253,9 @@ dependencies {
     implementation(libs.haze.glass)
     implementation(libs.haze.glass.material3)
 
+    // Backdrop (liquid glass refraction + chromatic dispersion on top of haze)
+    implementation(libs.backdrop)
+
     // koin
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.android)

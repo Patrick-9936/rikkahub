@@ -1,6 +1,12 @@
 package me.rerere.rikkahub.data.ai.tools
 
 import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -120,6 +126,7 @@ import me.rerere.rikkahub.data.ai.tools.local.webFetchTool
 import me.rerere.rikkahub.data.ai.tools.local.webExtractTool
 import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
+import me.rerere.rikkahub.browser.BrowserToolDefaults
 import me.rerere.rikkahub.phoneuse.PhoneUseManager
 import me.rerere.rikkahub.phoneuse.isFloatingChatWindowOn
 import me.rerere.rikkahub.phoneuse.isPhoneUseCheckedInSystem
@@ -128,6 +135,8 @@ import me.rerere.rikkahub.utils.writeClipboardText
 import java.time.ZonedDateTime
 import java.time.format.TextStyle
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 @Serializable
 sealed class LocalToolOption {
@@ -354,10 +363,11 @@ class LocalTools(
     private val skillManager: me.rerere.rikkahub.data.skills.SkillManager,
     private val jsSkillRunner: me.rerere.rikkahub.skills.js.JsSkillRunner,
     private val skillSecretsStore: me.rerere.rikkahub.skills.js.SkillSecretsStore,
-    // Browser per-tool toggle store. Pass 2 reads a [snapshotBlocking] of the map so each
-    // tool factory gates its own registration on whether the user has flipped it on. Master
-    // toggle ([LocalToolOption.Browser]) acts as the group on/off; per-tool toggles act as
-    // a sub-allow-list. Both must be true for a tool to register.
+    // Browser per-tool toggle store. Pass 2 reads the in-memory mirror of the map (see
+    // [browserToggleMap]) so each tool factory gates its own registration on whether the
+    // user has flipped it on. Master toggle ([LocalToolOption.Browser]) acts as the group
+    // on/off; per-tool toggles act as a sub-allow-list. Both must be true for a tool to
+    // register.
     private val browserPreferences: me.rerere.rikkahub.browser.BrowserPreferences,
     // TermuxPreferences is injected here solely to force Koin to construct it at first tool
     // use (same trick as browserPreferences above). Koin singles are lazy; without this
@@ -380,6 +390,37 @@ class LocalTools(
     private val phoneUseManager: PhoneUseManager,
     private val filesManager: me.rerere.rikkahub.data.files.FilesManager,
 ) {
+    // Browser per-tool toggles mirrored in memory. getTools() runs on every turn and must not
+    // block a thread on a DataStore read; observeAll() keeps this map current and the first
+    // lookup seeds it once (see browserToggleMap()). LocalTools is a Koin singleton, so the
+    // scope lives as long as the process.
+    private val browserToggleCache = AtomicReference<Map<String, Boolean>?>(null)
+    private val browserToggleSeedDone = AtomicBoolean(false)
+
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                browserPreferences.observeAll().collect { browserToggleCache.set(it) }
+            }.onFailure { Log.w("LocalTools", "browser toggle observer stopped", it) }
+        }
+    }
+
+    /**
+     * Per-tool browser toggles without blocking the calling thread: served from the observer
+     * cache, falling back to [BrowserToolDefaults.DEFAULT_ENABLED] until the first emission.
+     * The very first lookup after process start seeds the cache with one blocking read — the
+     * same cost the old per-turn `snapshotBlocking()` paid on every turn.
+     */
+    private fun browserToggleMap(): Map<String, Boolean> {
+        browserToggleCache.get()?.let { return it }
+        if (browserToggleSeedDone.compareAndSet(false, true)) {
+            val seeded = runCatching { browserPreferences.snapshotBlocking() }
+                .getOrDefault(BrowserToolDefaults.DEFAULT_ENABLED)
+            browserToggleCache.compareAndSet(null, seeded)
+        }
+        return browserToggleCache.get() ?: BrowserToolDefaults.DEFAULT_ENABLED
+    }
+
     // eval_javascript lives in local/JavascriptTool.kt (quickjs-kt engine, shared with the
     // upstream shell fetch path). Fork-side bounds — 5 s wall clock, 64 MiB heap — travel
     // with it; the tool itself is unchanged per call.
@@ -725,7 +766,7 @@ class LocalTools(
             tools.add(searchSmsTool(context))
         }
         if (options.contains(LocalToolOption.CameraPhoto)) {
-            tools.add(cameraPhotoTool(context, cameraResultBuffer))
+            tools.add(cameraPhotoTool(context, cameraResultBuffer, invocationContext))
         }
         if (options.contains(LocalToolOption.MicRecorder)) {
             tools.add(micRecorderTool(context))
@@ -734,7 +775,7 @@ class LocalTools(
             tools.add(speechToTextTool(context))
         }
         if (options.contains(LocalToolOption.Fingerprint)) {
-            tools.add(fingerprintTool(context, biometricResultBuffer))
+            tools.add(fingerprintTool(context, biometricResultBuffer, invocationContext))
         }
         if (options.contains(LocalToolOption.Ssh)) {
             tools.add(sshExecTool(context))
@@ -918,10 +959,10 @@ class LocalTools(
         if (options.contains(LocalToolOption.Browser)) {
             // Per-tool registration. The user can grant only the tools they trust — read
             // tools default ON, write tools default OFF (see BrowserToolDefaults.DEFAULT_ENABLED).
-            // snapshotBlocking() reads DataStore once; steady-state cost is microseconds because
-            // DataStore caches the latest Preferences instance after the first decode.
-            val browserPrefs = browserPreferences.snapshotBlocking()
-            me.rerere.rikkahub.browser.BrowserToolDefaults.ALL_TOOLS.forEach { name ->
+            // Reads the in-memory mirror kept by browserToggleMap() so a turn never blocks on
+            // a DataStore read.
+            val browserPrefs = browserToggleMap()
+            BrowserToolDefaults.ALL_TOOLS.forEach { name ->
                 if (browserPrefs[name] == true) {
                     me.rerere.rikkahub.data.ai.tools.local.createBrowserTool(
                         toolName = name,

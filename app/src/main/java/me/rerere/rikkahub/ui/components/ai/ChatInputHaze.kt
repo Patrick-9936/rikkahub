@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -19,12 +20,18 @@ import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.glass.material3.material3
 import me.rerere.rikkahub.data.datastore.BackgroundEffectType
 import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.ui.components.glass.isLiquidGlassSupported
+import me.rerere.rikkahub.ui.components.glass.liquidGlass
+import me.rerere.rikkahub.ui.theme.LocalAppearance
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 
 /**
- * 输入框容器的背景效果（模糊或玻璃），未开启时原样返回。
+ * 输入框容器的背景效果：模糊 / 玻璃 / 液滴玻璃，未开启时原样返回。
  *
- * 开启后容器本身需要保持透明，[containerColor] 由效果负责铺底和着色。
+ * - `enableBlurEffect` 仍然是总开关，行为不变；
+ * - 外观设置里的 `glassLevel` > 0 时换成 backdrop 的「模糊 + 折射 + 色散」单遍渲染
+ *   （API 33+ 才有效果；低版本自动退回 haze）；
+ * - 开启后容器本身需要保持透明，[containerColor] 由效果负责铺底和着色。
  */
 @Composable
 internal fun Modifier.chatInputHaze(
@@ -32,8 +39,21 @@ internal fun Modifier.chatInputHaze(
     displaySetting: DisplaySetting,
     containerColor: Color,
     shape: RoundedCornerShape,
+    glassBackdrop: LayerBackdrop? = null,
 ): Modifier {
-    if (!displaySetting.enableBlurEffect) return this
+    val appearance = LocalAppearance.current
+    val refraction = isLiquidGlassSupported && appearance.glassLevel > 0 && glassBackdrop != null
+    if (!displaySetting.enableBlurEffect && !refraction) return this
+
+    if (refraction) {
+        return liquidGlass(
+            backdrop = glassBackdrop!!,
+            shape = shape,
+            level = appearance.glassLevel,
+            containerColor = containerColor,
+        )
+    }
+
     return when (displaySetting.backgroundEffectType) {
         BackgroundEffectType.BLUR -> hazeBlur(
             input = HazeInput.Sources(hazeState),
@@ -68,6 +88,22 @@ internal fun Modifier.chatInputHaze(
             )
         }
     }
+}
+
+/**
+ * 容器该用的底色：效果开启时透明，让效果自己铺底。
+ *
+ * 判断条件和 [chatInputHaze] 保持一致，否则会出现「底色透明了但效果没开」的隐形容器。
+ */
+@Composable
+internal fun glassContainerColor(
+    displaySetting: DisplaySetting,
+    containerColor: Color,
+    glassBackdrop: LayerBackdrop? = null,
+): Color {
+    val glassLevel = LocalAppearance.current.glassLevel
+    val refraction = isLiquidGlassSupported && glassLevel > 0 && glassBackdrop != null
+    return if (displaySetting.enableBlurEffect || refraction) Color.Transparent else containerColor
 }
 
 // Haze 按系统夜间模式选玻璃的明暗预设，应用内单独设置主题时会选错（深色主题下被提亮发白），
