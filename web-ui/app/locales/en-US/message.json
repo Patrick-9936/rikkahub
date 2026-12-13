@@ -26,11 +26,10 @@
     "delete": "Delete",
     "export_markdown": "Export as Markdown",
     "export_markdown_with_reasoning": "Export as Markdown (with reasoning)",
-    "prompt_tokens_with_cache": "{{promptTokens}} tokens ({{cachedTokens}} cached)",
-    "prompt_tokens": "{{promptTokens}} tokens",
-    "completion_tokens": "{{completionTokens}} tokens",
-    "tokens_per_second": "{{value}} tok/s",
-    "duration_seconds": "{{value}}s",
+    "unit_tokens": "tokens",
+    "unit_cached": "cached",
+    "unit_tokens_per_second": "tok/s",
+    "unit_seconds": "s",
     "step_count": "{{count}} steps",
     "total_prompt_tokens": "Total input {{value}} tokens",
     "context_checkpoint": "Earlier messages compressed into a summary",
@@ -63,7 +62,14 @@
     "ask_user_title": "Ask User",
     "ask_user_questions_count": "Ask {{count}} questions",
     "ask_user_submit": "Submit",
-    "ask_user_answered": "Answered"
+    "ask_user_answered": "Answered",
+    "chart_display": "Chart"
+  },
+  "chart_part": {
+    "series_name": "Series {{index}}",
+    "series": "Series",
+    "mode_chart": "Chart",
+    "mode_table": "Table"
   },
   "media_part": {
     "video_load_failed": "Failed to load video: {{url}}",

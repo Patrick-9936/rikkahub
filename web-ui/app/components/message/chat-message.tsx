@@ -42,6 +42,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
+import { FlowNumber } from "~/components/ui/flow-number";
 import { ChatMessageAnnotationsRow } from "./chat-message-annotations";
 import { ChatMessageAvatarRow } from "./chat-message-avatar-row";
 import { MessageParts } from "./message-part";
@@ -134,47 +135,62 @@ function getDurationMs(createdAt: string, finishedAt?: string | null): number | 
   return end - start;
 }
 
+interface NerdStat {
+  key: string;
+  icon: React.ReactNode;
+  title?: string;
+  content: React.ReactNode;
+}
+
 // 多轮工具调用时 usage 是各步累计值：输入只显示最后一次请求的（即上下文占用），
 // 累计输入放在悬停提示里；输出和速度仍按累计值算
-function getNerdStats(message: MessageDto, usage: TokenUsage, t: TFunction) {
+function getNerdStats(message: MessageDto, usage: TokenUsage, t: TFunction, locale?: string) {
   const { createdAt, finishedAt, generationTimeMs } = message;
   // 没有 lastUsage 的旧消息退回用累计值
   const lastUsage = message.lastUsage ?? usage;
   const steps = message.stepCount ?? 1;
-  const stats: Array<{ key: string; icon: React.ReactNode; label: string; title?: string }> = [];
+  const stats: NerdStat[] = [];
+  const numberProps = { locales: locale };
 
   if (steps > 1) {
     stats.push({
       key: "steps",
       icon: <Repeat className="size-3" />,
-      label: t("chat_message.step_count", { count: steps }),
+      content: <span>{t("chat_message.step_count", { count: steps })}</span>,
     });
   }
 
   stats.push({
     key: "prompt",
     icon: <ArrowUp className="size-3" />,
-    label:
-      lastUsage.cachedTokens > 0
-        ? t("chat_message.prompt_tokens_with_cache", {
-            promptTokens: formatNumber(lastUsage.promptTokens),
-            cachedTokens: formatNumber(lastUsage.cachedTokens),
-          })
-        : t("chat_message.prompt_tokens", {
-            promptTokens: formatNumber(lastUsage.promptTokens),
-          }),
     title:
       steps > 1
         ? t("chat_message.total_prompt_tokens", { value: formatNumber(usage.promptTokens) })
         : undefined,
+    content: (
+      <span className="inline-flex items-center gap-1">
+        <FlowNumber {...numberProps} value={lastUsage.promptTokens} />
+        <span>{t("chat_message.unit_tokens")}</span>
+        {lastUsage.cachedTokens > 0 ? (
+          <span className="inline-flex items-center gap-1 opacity-80">
+            <span>(</span>
+            <FlowNumber {...numberProps} value={lastUsage.cachedTokens} />
+            <span>{t("chat_message.unit_cached")})</span>
+          </span>
+        ) : null}
+      </span>
+    ),
   });
 
   stats.push({
     key: "completion",
     icon: <ArrowDown className="size-3" />,
-    label: t("chat_message.completion_tokens", {
-      completionTokens: formatNumber(usage.completionTokens),
-    }),
+    content: (
+      <span className="inline-flex items-center gap-1">
+        <FlowNumber {...numberProps} value={usage.completionTokens} />
+        <span>{t("chat_message.unit_tokens")}</span>
+      </span>
+    ),
   });
 
   // 旧消息没有记录生成耗时，退回用创建到完成的总时长估算
@@ -182,21 +198,32 @@ function getNerdStats(message: MessageDto, usage: TokenUsage, t: TFunction) {
   if (durationMs && usage.completionTokens > 0) {
     const durationSeconds = durationMs / 1000;
     const tps = usage.completionTokens / durationSeconds;
+    const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
 
     stats.push({
       key: "speed",
       icon: <Zap className="size-3" />,
-      label: t("chat_message.tokens_per_second", {
-        value: tps.toFixed(1),
-      }),
+      content: (
+        <span className="inline-flex items-center gap-1">
+          <FlowNumber format={oneDecimal} locales={locale} value={Number(tps.toFixed(1))} />
+          <span>{t("chat_message.unit_tokens_per_second")}</span>
+        </span>
+      ),
     });
 
     stats.push({
       key: "duration",
       icon: <Clock3 className="size-3" />,
-      label: t("chat_message.duration_seconds", {
-        value: durationSeconds.toFixed(1),
-      }),
+      content: (
+        <span className="inline-flex items-center gap-1">
+          <FlowNumber
+            format={oneDecimal}
+            locales={locale}
+            value={Number(durationSeconds.toFixed(1))}
+          />
+          <span>{t("chat_message.unit_seconds")}</span>
+        </span>
+      ),
     });
   }
 
@@ -420,7 +447,7 @@ const ChatMessageActionsRow = React.memo(({
             <ChevronLeft className="size-3.5" />
           </Button>
           <span className="text-[11px] text-muted-foreground">
-            {node.selectIndex + 1}/{node.messages.length}
+            <FlowNumber value={node.selectIndex + 1} />/{node.messages.length}
           </span>
           <Button
             aria-label={t("chat_message.next_branch")}
@@ -506,14 +533,14 @@ const ChatMessageNerdLineRow = React.memo(({
   message: MessageDto;
   alignRight: boolean;
 }) => {
-  const { t } = useTranslation("message");
+  const { t, i18n } = useTranslation("message");
   const displaySetting = useSettingsStore((state) => state.settings?.displaySetting);
 
   if (!displaySetting?.showTokenUsage || !message.usage) {
     return null;
   }
 
-  const stats = getNerdStats(message, message.usage, t);
+  const stats = getNerdStats(message, message.usage, t, i18n.resolvedLanguage);
   if (stats.length === 0) return null;
 
   return (
@@ -526,7 +553,7 @@ const ChatMessageNerdLineRow = React.memo(({
       {stats.map((item) => (
         <div key={item.key} className="inline-flex items-center gap-1" title={item.title}>
           {item.icon}
-          <span>{item.label}</span>
+          {item.content}
         </div>
       ))}
     </div>

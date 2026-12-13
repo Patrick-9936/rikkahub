@@ -25,6 +25,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { motion } from "motion/react";
 
 import { InfiniteScrollArea } from "~/components/extended/infinite-scroll-area";
 import { Badge } from "~/components/ui/badge";
@@ -264,6 +265,8 @@ const ConversationListRow = React.memo(
       onDelete,
     );
 
+    const titleText = conversation.title || t("conversation_sidebar.unnamed_conversation");
+
     const runAction = React.useCallback(
       async (
         actionId: string,
@@ -299,9 +302,19 @@ const ConversationListRow = React.memo(
             }}
           >
             <span className="flex w-full items-center gap-2">
-              <span className="flex-1 truncate">
-                {conversation.title || t("conversation_sidebar.unnamed_conversation")}
-              </span>
+              {/* The active row hands its title to the chat header, so motion can carry it
+                  from the list into the conversation instead of just swapping text. */}
+              {isActive ? (
+                <span className="flex-1 truncate">{titleText}</span>
+              ) : (
+                <motion.span
+                  className="flex-1 truncate"
+                  layout="position"
+                  layoutId={`conversation-title-${conversation.id}`}
+                >
+                  {titleText}
+                </motion.span>
+              )}
               {conversation.isPinned && <Pin className="size-3 text-primary" aria-hidden />}
               {conversation.isGenerating && (
                 <span

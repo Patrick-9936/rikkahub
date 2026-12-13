@@ -6,6 +6,7 @@ import {
   BookHeart,
   BookOpen,
   BookX,
+  ChartLine,
   Check,
   Clipboard,
   ClipboardPaste,
@@ -39,8 +40,25 @@ import type {
 
 import { ControlledChainOfThoughtStep } from "../chain-of-thought";
 import { AudioPart as AudioPartRenderer } from "./audio-part";
+import { parseChartSpec, type ChartSpec } from "./chart-spec";
 import { ImagePart as ImagePartRenderer } from "./image-part";
 import { VideoPart as VideoPartRenderer } from "./video-part";
+
+// recharts is heavy, so the chart card is a separate chunk that only loads when the
+// model actually draws something.
+const ChartCard = React.lazy(() =>
+  import("./chart-part").then((module) => ({ default: module.ChartCard })),
+);
+
+function ChartPreview({ spec }: { spec: ChartSpec }) {
+  return (
+    <React.Suspense
+      fallback={<div className="my-1 h-[220px] w-full animate-pulse rounded-2xl bg-muted/40" />}
+    >
+      <ChartCard className="my-1" spec={spec} />
+    </React.Suspense>
+  );
+}
 
 interface ToolPartProps {
   tool: UIToolPart;
@@ -56,6 +74,7 @@ const TOOL_NAMES = {
   GET_TIME_INFO: "get_time_info",
   CLIPBOARD: "clipboard_tool",
   ASK_USER: "ask_user",
+  CHART_DISPLAY: "chart_display",
 } as const;
 
 // 记忆库工具：按文件读写
@@ -120,6 +139,8 @@ function getToolIcon(toolName: string, action?: string) {
 
   if (toolName === TOOL_NAMES.ASK_USER) return MessageCircleQuestion;
 
+  if (toolName === TOOL_NAMES.CHART_DISPLAY) return ChartLine;
+
   return Wrench;
 }
 
@@ -154,6 +175,8 @@ function getToolTitle(toolName: string, args: unknown, t: TFunction): string {
   }
 
   if (toolName === TOOL_NAMES.ASK_USER) return t("tool_part.ask_user_title");
+
+  if (toolName === TOOL_NAMES.CHART_DISPLAY) return t("tool_part.chart_display");
 
   return t("tool_part.tool_call_with_name", { toolName });
 }
@@ -463,6 +486,10 @@ export function ToolPart({
   const [drawerOpen, setDrawerOpen] = React.useState(false);
 
   const args = React.useMemo(() => safeJsonParse(tool.input), [tool.input]);
+  const chartSpec = React.useMemo(
+    () => (tool.toolName === TOOL_NAMES.CHART_DISPLAY ? parseChartSpec(args) : null),
+    [args, tool.toolName],
+  );
 
   const outputText = React.useMemo(
     () =>
@@ -493,7 +520,8 @@ export function ToolPart({
         getArrayField(outputContent, "items").length > 0)) ||
     (tool.toolName === TOOL_NAMES.SCRAPE_WEB && Boolean(getStringField(args, "url"))) ||
     isDenied ||
-    hasMediaOutput;
+    hasMediaOutput ||
+    Boolean(chartSpec);
 
   const canOpenDrawer = isPending || isExecuted;
   const Icon = getToolIcon(tool.toolName, getStringField(args, "action"));
@@ -543,6 +571,8 @@ export function ToolPart({
       >
         {hasExtraContent && (
           <div className="space-y-1">
+            {chartSpec ? <ChartPreview spec={chartSpec} /> : null}
+
             {tool.toolName === TOOL_NAMES.SEARCH_WEB && getStringField(outputContent, "answer") && (
               <div className="line-clamp-3 text-muted-foreground text-xs">
                 {getStringField(outputContent, "answer")}
@@ -633,6 +663,16 @@ export function ToolPart({
               <SearchWebPreview args={args} content={outputContent} />
             ) : tool.toolName === TOOL_NAMES.SCRAPE_WEB && isExecuted ? (
               <ScrapeWebPreview content={outputContent} />
+            ) : chartSpec && isExecuted ? (
+              <div className="space-y-3">
+                <ChartPreview spec={chartSpec} />
+                <div>
+                  <div className="mb-1 text-muted-foreground text-xs">
+                    {t("tool_part.parameters")}
+                  </div>
+                  <JsonBlock value={args} />
+                </div>
+              </div>
             ) : (
               <div className="space-y-3">
                 <div>

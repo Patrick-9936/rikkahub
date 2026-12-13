@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { useNavigate, useParams } from "react-router";
+import { AnimatePresence, motion } from "motion/react";
 
 import {
   ConversationQuickJump,
@@ -634,35 +635,42 @@ const ConversationTimeline = React.memo(
               description={t("conversations.empty_state.no_message_description")}
             />
           )}
-          {!detailLoading &&
-            !detailError &&
-            activeId &&
-            selectedNodeMessages.map(({ node, message }, index) => {
-              const model = message.modelId ? (modelById.get(message.modelId) ?? null) : null;
+          {/* Keyed so switching conversations swaps the timeline instantly; deleting a message
+              inside the same conversation fades it out first. */}
+          <AnimatePresence initial={false} key={activeId ?? "no-conversation"}>
+            {!detailLoading &&
+              !detailError &&
+              Boolean(activeId) &&
+              selectedNodeMessages.map(({ node, message }, index) => {
+                const model = message.modelId ? (modelById.get(message.modelId) ?? null) : null;
 
-              return (
-                <div
-                  key={message.id}
-                  id={getConversationMessageAnchorId(message.id)}
-                  className="scroll-mt-24"
-                >
-                  <ChatMessage
-                    node={node}
-                    message={message}
-                    loading={isGenerating && index === selectedNodeMessages.length - 1}
-                    isLastMessage={index === selectedNodeMessages.length - 1}
-                    assistant={assistant}
-                    model={model}
-                    onEdit={onEdit}
-                    onDelete={onDelete}
-                    onFork={onFork}
-                    onRegenerate={onRegenerate}
-                    onSelectBranch={onSelectBranch}
-                    onToolApproval={onToolApproval}
-                  />
-                </div>
-              );
-            })}
+                return (
+                  <motion.div
+                    animate={{ opacity: 1, y: 0 }}
+                    className="scroll-mt-24"
+                    exit={{ opacity: 0, transition: { duration: 0.16 } }}
+                    id={getConversationMessageAnchorId(message.id)}
+                    initial={{ opacity: 0, y: 6 }}
+                    key={message.id}
+                  >
+                    <ChatMessage
+                      node={node}
+                      message={message}
+                      loading={isGenerating && index === selectedNodeMessages.length - 1}
+                      isLastMessage={index === selectedNodeMessages.length - 1}
+                      assistant={assistant}
+                      model={model}
+                      onEdit={onEdit}
+                      onDelete={onDelete}
+                      onFork={onFork}
+                      onRegenerate={onRegenerate}
+                      onSelectBranch={onSelectBranch}
+                      onToolApproval={onToolApproval}
+                    />
+                  </motion.div>
+                );
+              })}
+          </AnimatePresence>
           {!detailLoading && !detailError && activeId && isGenerating && (
             <div className="flex items-start py-2">
               <TypingIndicator className="px-1 py-2" />
@@ -1155,11 +1163,20 @@ function ConversationsPageInner() {
         <div className="flex items-center gap-2 border-b px-4 py-3">
           <SidebarTrigger />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm text-muted-foreground">
-              {activeConversation
-                ? activeConversation.title
-                : t("conversations.header.select_conversation")}
-            </div>
+            {activeConversation ? (
+              <motion.div
+                className="truncate text-sm text-muted-foreground"
+                key={activeConversation.id}
+                layout="position"
+                layoutId={`conversation-title-${activeConversation.id}`}
+              >
+                {activeConversation.title}
+              </motion.div>
+            ) : (
+              <div className="truncate text-sm text-muted-foreground">
+                {t("conversations.header.select_conversation")}
+              </div>
+            )}
             {currentModel && currentProvider ? (
               <div className="truncate text-xs text-muted-foreground/80">
                 {`${getAssistantDisplayName(currentAssistant?.name)} / ${getModelDisplayName(currentModel.displayName, currentModel.modelId)} (${currentProvider.name})`}
