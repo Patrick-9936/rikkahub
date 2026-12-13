@@ -113,8 +113,8 @@ log files, cloud backups skip saved keys, and the Telegram bot answers nobody ou
 **[Download the latest APK](https://github.com/Patrick-9936/rikkahub/releases/latest)** — signed with the
 same key on every build, so updates install over each other.
 
-- `rikkahub-agent-<version>-arm64-v8a.apk` — для телефона (почти всем нужен этот)
-- `rikkahub-agent-<version>-universal.apk` — arm64 + x86_64, для эмуляторов и старых устройств
+- `rikkahub-agent-<version>-arm64-v8a.apk` — единственный нужный файл: arm64 покрывает все
+  телефоны и планшеты. Эмуляторы собираются из debug-варианта.
 
 Package id is `excp.rikkahub`, so it installs alongside upstream RikkaHub. Android 8.0+ (API 26).
 

@@ -24,7 +24,7 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = 201
-        versionName = "3.3.4-agent.1"
+        versionName = "3.3.4-agent.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
