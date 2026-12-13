@@ -69,11 +69,12 @@ fun RikkahubTheme(
     val colorScheme = when {
         settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
-            // 对比度直接交给动态取色，档位是 M3 自己的（0 = 常规）
+            // В этой версии Material3 у динамической схемы нет contrastLevel,
+            // поэтому тот же withContrast применяем поверх результата.
             if (darkTheme) {
-                dynamicDarkColorScheme(context, contrastLevel = appearance.contrastLevel)
+                dynamicDarkColorScheme(context).withContrast(appearance.contrastLevel)
             } else {
-                dynamicLightColorScheme(context, contrastLevel = appearance.contrastLevel)
+                dynamicLightColorScheme(context).withContrast(appearance.contrastLevel)
             }
         }
 

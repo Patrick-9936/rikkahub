@@ -29,7 +29,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            // Release ships arm64-v8a only: every device the fork targets is 64-bit ARM.
+            // x86_64 is an emulator ABI and is re-added for debug builds below, so the
+            // release "universal" APK stops carrying 18.5 MB of x86_64 native libs that
+            // no release user can load. See the splits block.
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
@@ -92,6 +96,11 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
+            // Emulators only. Merged into defaultConfig's arm64-v8a, so a debug build
+            // still produces an installable x86_64 split for the AVD.
+            ndk {
+                abiFilters += "x86_64"
+            }
             buildConfigField("String", "VERSION_NAME", "\"${android.defaultConfig.versionName}\"")
             buildConfigField("String", "VERSION_CODE", "\"${android.defaultConfig.versionCode}\"")
             buildConfigField("String", "UPDATE_API_URL", "\"\"")
@@ -132,6 +141,12 @@ android {
     }
     packaging {
         jniLibs {
+            // KEEP THIS. useLegacyPackaging = true means "store libs deflated, extract at
+            // install" (android:extractNativeLibs="true"). It is the size-optimal option:
+            // the 3.3.4 arm64 APK carries 39.47 MB of .so as 16.37 MB of deflate, i.e. it
+            // saves ~23 MB over useLegacyPackaging = false (stored, 16 KB aligned, mmap'd
+            // straight out of the APK). Flipping it to false grows the download ~2.4x and
+            // only buys a slightly faster first launch. Install-time extraction is accepted.
             useLegacyPackaging = true
         }
         resources {
