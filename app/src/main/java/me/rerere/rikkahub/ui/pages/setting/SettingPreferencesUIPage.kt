@@ -1182,7 +1182,9 @@ private fun HapticsProbeReport.localizedLine(): String {
     if (fired == 0) return stringResource(R.string.haptics_probe_off)
     val tail = outcomes
         .filter { it !is HapticsOutcome.Skipped }
-        .joinToString(" · ") { it.localized() }
+        // map — inline, поэтому composable-вызов внутри допустим; joinToString нет
+        .map { it.localized() }
+        .joinToString(" · ")
     return stringResource(R.string.haptics_probe_result, level.name, fired, outcomes.size, tail)
 }
 

@@ -323,9 +323,11 @@ class AppearanceHaptics internal constructor(
 
         // 兜底：视图自带的 haptic feedback。不需要 VIBRATE 权限，但受系统触感开关
         // 和厂商曲线管辖——只当直连真的失败时才走，绝不和直连重复发。
+        // HapticFeedback.performHapticFeedback возвращает Unit, то есть «не упало»
+        // значит «отправлено, отказ не пришёл»
         val delivered = runCatching {
             feedback.performHapticFeedback(kind.pattern().toFeedbackType())
-        }.getOrDefault(false)
+        }.isSuccess
 
         return if (delivered) HapticsOutcome.FellBack(cue, direct.causeOrEmpty())
         else HapticsOutcome.Unavailable(cue, direct.causeOrEmpty())
@@ -410,7 +412,7 @@ fun rememberHapticsPreview(): (HapticsLevel) -> HapticsOutcome {
             if (direct is HapticsOutcome.Sent) return@preview direct
             val delivered = runCatching {
                 feedback.performHapticFeedback(HapticFeedbackType.LongPress)
-            }.getOrDefault(false)
+            }.isSuccess
             if (delivered) HapticsOutcome.FellBack(cue, direct.causeOrEmpty()) else direct
         }
     }
