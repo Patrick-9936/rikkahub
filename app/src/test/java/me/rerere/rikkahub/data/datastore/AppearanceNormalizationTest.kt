@@ -18,8 +18,8 @@ class AppearanceNormalizationTest {
 
     @Test
     fun `corner scale is clamped to its slider range`() {
-        assertEquals(CORNER_SCALE_RANGE.first, AppearanceSetting(cornerScale = -3f).normalized().cornerScale, 0f)
-        assertEquals(CORNER_SCALE_RANGE.last, AppearanceSetting(cornerScale = 9f).normalized().cornerScale, 0f)
+        assertEquals(CORNER_SCALE_RANGE.start, AppearanceSetting(cornerScale = -3f).normalized().cornerScale, 0f)
+        assertEquals(CORNER_SCALE_RANGE.endInclusive, AppearanceSetting(cornerScale = 9f).normalized().cornerScale, 0f)
         assertEquals(1.25f, AppearanceSetting(cornerScale = 1.25f).normalized().cornerScale, 0f)
     }
 
@@ -41,7 +41,7 @@ class AppearanceNormalizationTest {
             motionScale = Float.NaN,
             contrastLevel = Float.NaN,
         ).normalized()
-        assertEquals(CORNER_SCALE_RANGE.first, appearance.cornerScale, 0f)
+        assertEquals(CORNER_SCALE_RANGE.start, appearance.cornerScale, 0f)
         assertEquals(0f, appearance.motionScale, 0f)
         assertEquals(0f, appearance.contrastLevel, 0f)
     }

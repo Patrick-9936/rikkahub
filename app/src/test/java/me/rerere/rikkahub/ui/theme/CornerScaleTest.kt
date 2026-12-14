@@ -23,14 +23,14 @@ class CornerScaleTest {
     @Test
     fun `maximum scale multiplies the radius`() {
         // 20dp 的分组卡片 ×1.5 = 30dp，和 CardGroup 手算的老逻辑一致
-        assertEquals(30f, scaledCornerValue(20f, CORNER_SCALE_RANGE.last), 0f)
-        assertEquals(9f, scaledCornerValue(6f, CORNER_SCALE_RANGE.last), 0f)
+        assertEquals(30f, scaledCornerValue(20f, CORNER_SCALE_RANGE.endInclusive), 0f)
+        assertEquals(9f, scaledCornerValue(6f, CORNER_SCALE_RANGE.endInclusive), 0f)
     }
 
     @Test
     fun `minimum scale tightens the radius`() {
-        assertEquals(10f, scaledCornerValue(20f, CORNER_SCALE_RANGE.first), 0f)
-        assertEquals(3f, scaledCornerValue(6f, CORNER_SCALE_RANGE.first), 0f)
+        assertEquals(10f, scaledCornerValue(20f, CORNER_SCALE_RANGE.start), 0f)
+        assertEquals(3f, scaledCornerValue(6f, CORNER_SCALE_RANGE.start), 0f)
     }
 
     @Test

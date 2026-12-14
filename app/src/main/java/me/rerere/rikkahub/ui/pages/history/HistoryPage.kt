@@ -3,6 +3,7 @@ package me.rerere.rikkahub.ui.pages.history
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -278,7 +279,9 @@ private fun ConversationItem(
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
 ) {
-    val shape = scaledCornerShape(25.dp)
+    // 25% от меньшей стороны, а не 25dp: радиус сам подстраивается под высоту строки,
+    // поэтому cornerScale здесь не применяем — процент уже адаптивный
+    val shape = RoundedCornerShape(25)
     Surface(
         tonalElevation = 2.dp,
         color = if (selected == true) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,

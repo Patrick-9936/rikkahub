@@ -106,7 +106,7 @@ class AppearanceSettingRoundTripTest {
 
         val appearance = preferences.toSettings().normalized().appearance
 
-        assertEquals(CORNER_SCALE_RANGE.last, appearance.cornerScale)
+        assertEquals(CORNER_SCALE_RANGE.endInclusive, appearance.cornerScale)
         assertEquals(0f, appearance.motionScale)
         assertEquals(GLASS_LEVEL_RANGE.last, appearance.glassLevel)
         assertEquals(1f, appearance.contrastLevel)
