@@ -3342,4 +3342,23 @@
   <string name="setting_appearance_glass_scope_bars_short">Bars</string>
   <string name="setting_appearance_glass_scope_surfaces_short">Surfaces</string>
   <string name="setting_appearance_glass_scope_full_short">All</string>
+  <!-- вибродиагностика -->
+  <string name="haptics_diag_vibrator">Vibrator: %1$s</string>
+  <string name="haptics_diag_yes">yes</string>
+  <string name="haptics_diag_no">no</string>
+  <string name="haptics_diag_level">Level: %1$s</string>
+  <string name="haptics_diag_engine">Engine: %1$s</string>
+  <string name="haptics_probe_off">Level OFF — the vibrator was never called. Switch to Light or Full.</string>
+  <string name="haptics_probe_result">%1$s: fired %2$d of %3$d · %4$s</string>
+  <string name="haptics_sent">Sent: %1$s · %2$s</string>
+  <string name="haptics_fell_back">via haptic feedback: %1$s (direct vibrator: %2$s)</string>
+  <string name="haptics_rejected">rejected by the system (%1$s)</string>
+  <string name="haptics_unavailable">no vibrator on this device (%1$s)</string>
+  <string name="haptics_cue_one_shot">%1$d ms, amplitude %2$d</string>
+  <string name="haptics_cue_waveform">%1$d pulses, %2$d ms, amplitude %3$d</string>
+  <!-- провайдеры: пустое состояние и самовключение -->
+  <string name="setting_provider_page_setup">Set up</string>
+  <string name="setting_provider_page_empty_title">No provider is enabled</string>
+  <string name="setting_provider_page_empty_desc">Add a provider to start chatting</string>
+  <string name="setting_provider_page_enabled_toast">Provider enabled</string>
 </resources>

@@ -1,133 +1,188 @@
-# Repository Guidelines
+# Карта репозитория
 
-## Project Overview
+Форк RikkaHub 3.3.4: чат-клиент upstream плюс агентский слой. Модули upstream держим
+узнаваемыми, чтобы мержи оставались смотрибельными; новые каталоги — отдельные «острова».
 
-RikkaHub is a native Android LLM chat client that supports switching between different AI providers
-for conversations.
-Built with Jetpack Compose, Kotlin, and follows Material 3 Expressive (MD3 Expressive) design language.
+Подробное описание агентского слоя — `docs/AGENT.md`. Здесь — только где что лежит.
 
-This repository is the **agent fork**: the same client plus an execution layer (device tools, workflows,
-Phone Use, workspace/SSH, Telegram). `docs/AGENT.md` describes the overlay; upstream code should stay
-recognisable so merges keep working.
+## Модули
 
-## Design Language
+- **app** — UI, ViewModel, агентский слой, настройки.
+- **ai** — абстракция провайдеров и движок одного хода (`ai/agent/`: `AgentRequest`, `runAgent`, `AgentLoop`).
+- **common** — утилиты и расширения.
+- **document** — разбор PDF, DOCX, PPTX, EPUB.
+- **material3** — расширения material-color-utilities для темы.
+- **ui** — переиспользуемые Compose-компоненты без логики приложения.
+- **search** — SDK поиска (Exa, Tavily, Brave, Bing, SearXNG и остальные).
+- **speech** — TTS и ASR.
+- **web** — Ktor-сервер и статика собранной `web-ui/`.
+- **workspace** — песочница файлов и шелла, SSH-бэкенд.
+- **terminal** — терминал из termux-app, транспорт локальный pty или SSH.
+- **local-llm** — LiteRT и AICore (Gemini Nano).
+- **llama-cpp** — JNI-обёртка llama.cpp (сабмодуль).
+- **mediagen** — генерация медиа.
+- **oauth** — OAuth-провайдеры аккаунтов (Codex, Gemini, Grok).
 
-The UI follows Material 3 Expressive. New and reworked screens should match it rather than the older baseline
-Material 3 look (cards with dividers, plain forms).
+## Агентский слой
 
-- The app theme is `MaterialExpressiveTheme` (app/src/main/java/me/rerere/rikkahub/ui/theme/Theme.kt); prefer the
-  expressive variants of components, shapes (`MaterialShapes`), emphasized typography (e.g. `titleSmallEmphasized`)
-  and motion from `androidx.compose.material3` over hand-rolled equivalents.
-- Settings-style and form pages use segmented groups via `CardGroup` (
-  app/src/main/java/me/rerere/rikkahub/ui/components/ui/CardGroup.kt) instead of a card with dividers.
-- Favor larger corner radii, filled/tonal containers, and whole-row click targets.
+Всё внутри `app/src/main/java/me/rerere/rikkahub/`:
 
-## Build, Test, and Development Commands
+```
+workflow/       триггеры (19), условия (14), БД, исполнение, UI автоматизаций
+  trigger/      по файлу на триггер: AppForeground, Battery, Boot, Geofence, Notification, TimeCron
+  condition/    ConditionEvaluator, ContextProvider, SolarTimes
+  execution/    прогон действия, DirectModeActionRunner рядом в service/
+subagent/       субагенты: свой контекст, своя модель, параллельный запуск
+browser/        встроенный браузер, которым двигает модель, трейл действий
+phoneuse/       управление экраном через accessibility + плавающий оверлей
+shizuku/        шелл через Shizuku
+automation/     внешний Intent API (Tasker, ADB)
+reliability/    сторожевые механизмы фоновой работы
+costguards/     бюджеты и обрезка контекста
+service/        ChatService, ConversationSession, CronJobScheduler, TelegramBotService,
+                BackgroundShellManager, ConversationInbox
+data/ai/        GenerationLoop (адаптер над runAgent), agent/ (гварды), transformers/
+```
 
-Requires JDK 21 and the Android SDK; `bun` and `pnpm` must be on `PATH` because the `web` module
-builds `web-ui/` (`installWebUiDeps` → `buildWebUi`). Initialise the `material-color-utilities` and
-`llama.cpp` submodules (`git clone --recursive`). No `google-services.json` is needed — Firebase and
-Crashlytics are not wired into this fork.
+Правило: агентские каталоги upstream не трогает; если правка нужна в файле upstream — правка
+минимальная и с комментарием зачем.
+
+## Инструменты
+
+- `data/ai/tools/LocalTools.kt` — реестр групп (`sealed class LocalToolOption`), это единственное
+  место, где включается категория.
+- `data/ai/tools/ChatToolFactory.kt` — полный набор на один ход.
+- `data/ai/tools/local/` — реализация, ~79 файлов, ~136 инструментов.
+- `data/ai/tools/HardlineCommandGuard.kt` — безусловный фильтр команд.
+- `data/ai/agent/AgentToolGuards.kt` — аппрув, hardline, loop-guard, wall-clock, обрезка вывода.
+
+Новый инструмент = файл в `local/` + строка в `LocalTools.kt` + строка в `ChatToolFactory`.
+Категория по умолчанию выключена — иначе ломается первый слой безопасности.
+
+## UI
+
+- `ui/pages/` — экраны по папкам: `chat/`, `setting/`, `extensions/`, `onboarding/`, `history/`.
+- `ui/components/` — общие компоненты; `ui/components/ui/` — база (`CardGroup`, `GlassDialog`,
+  `GlassSheet`).
+- `ui/theme/` — тема: `Theme.kt` (`MaterialExpressiveTheme`), `Color.kt`, `Type.kt`, `Motion.kt`,
+  `Corner.kt`, `Contrast.kt`, `PresetTheme.kt`.
+
+`LocalAppearance` (текущий `AppearanceSetting`) и `LocalDesign` (собранные токены) провайдятся в
+`Theme.kt`. Всё, что рисует поверхность, читает токены, а не настройки напрямую.
+
+## Дизайн-система
+
+`app/src/main/java/me/rerere/rikkahub/ui/design/`
+
+- `DesignTokens.kt` — `DesignTokens.of(appearance)`: **единственная** точка ветвления по языку
+  (`MATERIAL3` / `LIQUID_GLASS` / `MINIMAL`). Новый язык добавляется здесь, а не `if` по экранам.
+- `SurfaceRenderer.kt` — как язык рисует поверхность (`Material3SurfaceRenderer`,
+  `MinimalSurfaceRenderer`).
+- `Background.kt` — `DesignBackground` и `MeshBackground` (градиент + четыре радиальных пятна).
+- `OverlayHost.kt` — окно поверх контента для шитов и диалогов; держит инсеты и бэк-навигацию.
+- `DesignSurface.kt` — обёртка поверхности, которая спрашивает рендерер.
+
+Скругления — не dp в токенах, а множитель (`ShapeTokens.cornerScaleBase`), который
+`theme/Corner.kt` накладывает на `MaterialTheme.shapes`. Иначе ползунок радиуса перестаёт
+работать в одном из языков.
+
+## Стекло
+
+`app/src/main/java/me/rerere/rikkahub/ui/components/glass/`
+
+- `GlassPolicy.kt` — решение «в этом scope на этом уровне как рисовать»; `GlassScope`
+  (`OFF/BARS/SURFACES/FULL`) × `glassLevel` (0–3) → `GlassPaint`. Компоненты спрашивают только его.
+- `LiquidGlass.kt` / `LiquidGlassShader.kt` — AGSL-шейдер преломления, SDF-нормаль, дисперсия,
+  specular. Источник шейдера — Kotlin-строка, не `res/raw`: `BackdropEffectScope` не имеет `Context`.
+- `GlassLevels.kt` — таблицы уровней и целей (`GlassTarget`).
+- `SceneBackdrop.kt` — **два** снапшота: `chrome` (панели) и `page` (фон под контентом).
+- `GlassLitEffect.kt`, `GlassSurface.kt` — lit-эффект для поверхностей без снапшота и обёртка.
+
+AGSL требует API 33+ (`glassSupportsRuntimeShader`), ниже — деградация. Бюджет слоёв —
+`glassSamplingLayerBudget(scope)` (`GlassLevels.kt`, применяется в `Theme.kt`); новый слой стекла
+без бюджета = просадка кадров.
+
+## Настройки внешнего вида
+
+- `data/datastore/AppearanceSetting.kt` — все поля, диапазоны, `normalized()`, `withProfileOf()`.
+- `ui/pages/setting/SettingPreferencesUIPage.kt` — экран «Оформление», слайдеры и предпросмотр.
+
+Правила, которые легко нарушить:
+
+- язык не владеет значениями, он их только интерпретирует; `normalized()` не должен смотреть на
+  `designLanguage`, иначе переключение туда-обратно теряет данные;
+- `withProfileOf()` вызывается только из UI при смене языка, никогда из чтения с диска;
+- всё новое поле — с дефолтом, равным поведению до изменения, и с сантизацией от NaN/битого JSON.
+
+## Мастер первого запуска
+
+`ui/pages/onboarding/`: `OnboardingScreen` (шаги `Welcome → Language → Appearance → Providers →
+Check → Done`), `RikkaMascot` (маскот на Canvas), `OnboardingChecks` (проверки), `OnboardingEntry`
+(вход из настроек), `OnboardingStore` (прогресс).
+
+## Понятия
+
+- **Assistant** (`data/model/Assistant.kt`) — конфигурация: промпты, параметры, инструменты,
+  память, regex, инъекции. Своя изолированная переписка.
+- **Conversation** (`data/model/Conversation.kt`) — дерево `MessageNode`, метаданные и снимок
+  `ConversationConfig`. После сохранения настройки читаются через `Settings.getAssistantOf()` /
+  `getChatModelOf()`, а меняются через `ChatService` (`session.update {}` → `flush()`), не записью
+  целого `Conversation`. Удаление — тоже через `ChatService`, иначе идущая генерация вернёт его
+  обратно.
+- **UIMessage** (`ai/src/main/java/me/rerere/ai/ui/Message.kt`) — платформенное сообщение:
+  текстовые, графические, reasoning и tool-части, слияние стрим-чанков.
+- **Message Transformer** (`data/ai/transformers/`) — конвейер до отправки и после ответа:
+  Pebble-шаблоны, `<think>`, regex, документы как промпт, base64 → файл, OCR.
+
+## Сборка и тесты
+
+Нужны JDK 21 и Android SDK 37; `bun` и `pnpm` в `PATH`, потому что `:web` собирает `web-ui/`.
+Сабмодули `material-color-utilities` и `llama.cpp` — `git clone --recursive`. `google-services.json`
+не нужен.
 
 ```bash
-./gradlew assembleGithubDebug     # GitHub 渠道的 Debug APK
-./gradlew assembleGithubRelease   # GitHub Release / 每日构建用的 APK（arm64）
-./gradlew bundlePlayRelease       # 上架 Google Play 的 AAB
-./gradlew assembleRelease         # 当前默认渠道的 release（CI 用这个）
-./gradlew test                    # 全部模块的 JVM 单元测试
+./gradlew assembleGithubDebug     # debug GitHub-канала
+./gradlew assembleGithubRelease   # release, arm64, из него CI делает APK
+./gradlew bundlePlayRelease       # AAB для Google Play
+./gradlew assembleRelease         # release текущего канала (этим собирает CI)
+./gradlew test                    # JVM-юнит-тесты всех модулей
 ./gradlew lint                    # Android Lint
 ```
 
-`./gradlew buildAll` builds both the APK and the AAB.
+Flavor `distribution`: `github` (по умолчанию) и `play`, один и тот же `applicationId`. Различия —
+через `BuildConfig.IS_PLAY_STORE`.
 
-Formatting: the Spotless plugin is declared in the version catalog but is **not applied** in
-`build.gradle.kts` or in the convention plugins, so `spotlessApply` / `spotlessCheck` do not exist.
-Match the style of the surrounding code by hand.
+Spotless объявлен в каталоге версий, но **не подключён**: `spotlessApply` / `spotlessCheck` не
+существуют. Стиль держим руками, по окружающему коду.
 
-App 有一个 `distribution` 维度的 product flavor：`github`（默认）和 `play`，共用同一个 applicationId。
-渠道差异用 `BuildConfig.IS_PLAY_STORE` 判断（如 Play 版不检查更新、不显示更新提醒）。
+## Локализация
 
-APK 的 `splits.abi` 包含 `arm64-v8a` 和 `x86_64`，但发布只取 arm64：CI 把
-`app-github-arm64-v8a-release.apk` 拷成 `rikkahub-agent-<version>-arm64-v8a.apk`，
-universal 变体不发布（x86_64 的原生库约 18.5 МБ）。
+- Строки — `app/src/main/res/values*/strings.xml`; у модулей (`search`, `ui`) свои.
+- В Compose — `stringResource(R.string.key)`, ключи с префиксом страницы (`setting_page_`).
+- Дубли строк роняют AAPT2 — после мержа всегда проверять `values-ru`, `values-ja`, `values-ko`,
+  `values-zh*`.
+- `plurals` обязательны для русского: формы `one/few/many/other`.
+- Инструмент — `tools/i18n` (Bun).
 
-## Module Structure
+## Конфликтные зоны
 
-- **app**: Main application module with UI, ViewModels, and core logic
-- **ai**: AI SDK abstraction layer for different providers (OpenAI, Google, Anthropic)
-- **common**: Common utilities and extensions
-- **document**: Document parsing module for handling PDF, DOCX, PPTX, and EPUB files
-- **material3**: Material color utility extensions used by the app UI
-- **ui**: Reusable Compose UI components that do not depend on app logic
-- **search**: Search functionality SDK for multiple providers (Exa, Tavily, Zhipu, Bing, Brave, SearXNG, and others)
-- **speech**: Speech module for TTS and ASR implementations
-- **web**: Embedded web server module that provides Ktor server startup function and hosts static frontend build files (
-  built from web-ui/ React project)
-- **workspace**: Sandboxed per-workspace file system and shell execution environment exposed to the AI as tools.
-- **terminal**: Terminal emulator core taken from termux-app's `terminal-emulator` (package `com.termux.terminal`, kept
-  binary compatible with the `terminal-view` aar). `TerminalSession` runs over a `TerminalTransport`: local PRoot
-  terminals use `LocalPtyTransport`, SSH workspaces use the app's `SshTerminalTransport`. Origin and local changes are
-  listed in terminal/README.md.
-- **local-llm**: on-device LiteRT models — catalog, download, GPU acceleration, plus the AICore (Gemini Nano) path.
-- **llama-cpp**: JNI wrapper around llama.cpp for local GGUF models (git submodule).
-- **mediagen**: media generation models and providers.
-- **oauth**: account OAuth providers (Codex, Gemini, Grok) used by the provider list.
+Файлы, которые мерж upstream чаще всего ломает; правки здесь — маленькими кусками и с проверкой
+компиляции:
 
-The agent overlay lives inside `app` (`workflow/`, `subagent/`, `browser/`, `phoneuse/`, `shizuku/`,
-`data/ai/tools/`); see `docs/AGENT.md` for that layer.
+- `app/build.gradle.kts`, `gradle/libs.versions.toml`, `build-logic/` — версии, flavor, подпись;
+- `app/src/main/java/me/rerere/rikkahub/service/ChatService.kt`, `ui/pages/chat/ChatVM.kt` —
+  сигнатуры форка (наборы беседы, notices, бюджеты);
+- `data/model/Settings.kt`, `data/datastore/*` — сериализация: новое поле только с дефолтом;
+- `ui/theme/*`, `ui/pages/setting/SettingPreferencesUIPage.kt` — здесь сходятся язык, стекло и
+  upstream-тема;
+- `app/src/main/res/values*/strings.xml` — дубли строк после любого мержа;
+- `.github/workflows/` — сборка и релиз, трогать только осознанно.
 
-## Concepts
+## Соглашения
 
-- **Assistant**: An assistant configuration with system prompts, model parameters, and conversation isolation. Each
-  assistant maintains its own settings including temperature, context size, custom headers, tools, memory options, regex
-  transformations, and prompt injections (mode/lorebook). Assistants provide isolated chat environments with specific
-  behaviors and capabilities. (app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt)
-
-- **Conversation**: A persistent conversation thread between the user and an assistant. Each conversation maintains a
-  list of MessageNodes in a tree structure to support message branching, along with metadata like title, creation time,
-  update time, pin status, chat suggestions, optional conversation-level system prompt, and prompt injection bindings.
-  Once a conversation is persisted it also holds a `ConversationConfig` snapshot (chat model, reasoning level, search,
-  MCP servers, workspace, skills) taken from the assistant; from then on chat-page changes to those settings stay on
-  the conversation, and code should read them through `Settings.getAssistantOf(conversation)` /
-  `Settings.getChatModelOf(conversation)` instead of the assistant directly. Once loaded, the in-memory
-  `ConversationSession` is the single source of truth: change a conversation through `ChatService` (which applies
-  `session.update { latest -> ... }` and then `flush()`), never by saving a whole `Conversation` snapshot or one read
-  back from the database; deleting also goes through `ChatService` so a running generation cannot re-insert it. (
-  app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt,
-  app/src/main/java/me/rerere/rikkahub/data/model/ConversationConfig.kt,
-  app/src/main/java/me/rerere/rikkahub/service/ConversationSession.kt)
-
-- **UIMessage**: A platform-agnostic message abstraction that encapsulates chat messages with different types of content
-  parts (text, images, documents, reasoning, tool calls/results, etc.). Each message has a role (USER, ASSISTANT,
-  SYSTEM, TOOL), creation timestamp, model ID, token usage information, and optional annotations. UIMessages support
-  streaming updates through chunk merging. (ai/src/main/java/me/rerere/ai/ui/Message.kt)
-
-- **MessageNode**: A container holding one or more UIMessages to implement message branching functionality. Each node
-  maintains a list of alternative messages and tracks which message is currently selected (selectIndex). This enables
-  users to regenerate responses and switch between different conversation branches, creating a tree-like conversation
-  structure. (app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt)
-
-- **Message Transformer**: A pipeline mechanism for transforming messages before sending to AI providers (
-  InputMessageTransformer) or after receiving responses (OutputMessageTransformer). Transformers can modify message
-  content, add metadata, apply templates, handle special tags, convert formats, and perform OCR. Common transformers
-  include:
-  - TemplateTransformer: Apply Pebble templates to user messages with variables like time/date
-  - ThinkTagTransformer: Extract `<think>` tags and convert to reasoning parts
-  - RegexOutputTransformer: Apply regex replacements to assistant responses
-  - DocumentAsPromptTransformer: Convert document attachments to text prompts
-  - Base64ImageToLocalFileTransformer: Convert base64 images to local file references
-  - OcrTransformer: Perform OCR on images to extract text
-
-  Output transformers support `visualTransform()` for UI display during streaming and `onGenerationFinish()` for final
-  processing after generation completes.
-  (app/src/main/java/me/rerere/rikkahub/data/ai/transformers/Transformer.kt)
-
-## Internationalization
-
-- String resources are usually located in `app/src/main/res/values*/strings.xml`; feature modules such as `search`
-  may also maintain their own `values*/strings.xml`
-- Use `stringResource(R.string.key_name)` in Compose
-- Page-specific strings should use page prefix (e.g., `setting_page_`)
-- If the user does not explicitly request localization, prioritize implementing functionality without considering
-  localization. (e.g `Text("Hello world")`)
-- Add, translate or clean up strings with the `tools/i18n` CLI (Bun); see the `i18n-localization` skill.
+- Язык кода — английский; комментарии — по-русски, только про неочевидное (почему, а не что).
+- Не выдумывать API: сначала `grep` по модулю, потом сигнатура.
+- Одна ответственность на файл; состояние — через `ChatService`/`ConversationSession`, не снимком
+  `Conversation`.
+- Ошибки — значениями, не исключениями наружу.
+- Никаких «временных» обходов в UI-теме: они остаются навсегда и ломают следующий мерж.

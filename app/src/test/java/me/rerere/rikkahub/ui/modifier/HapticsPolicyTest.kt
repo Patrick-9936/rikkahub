@@ -93,4 +93,106 @@ class HapticsPolicyTest {
         assertEquals(1, fired(HapticsLevel.LIGHT))
         assertEquals(2, fired(HapticsLevel.FULL))
     }
+
+    @Test
+    fun `cue carries the planned duration and amplitude for every kind`() {
+        // 换成直接 Vibrator 之后，唯一还可能悄悄坏掉的就是这张参数表：
+        // 时长为 0 或振幅为 0 的 effect 在真机上什么都不做，和 OFF 长得一模一样。
+        HapticKind.entries.forEach { kind ->
+            val cue = cueFor(kind)
+            assertTrue("kind=$kind duration", cue.vibrateMs > 0)
+            assertTrue("kind=$kind amplitude", cue.peakAmplitude in 1..255)
+            assertTrue("kind=$kind timing", cue.timings.all { it >= 0 })
+            assertEquals("kind=$kind segments", cue.timings.size, cue.amplitudes.size)
+        }
+    }
+
+    @Test
+    fun `heavier actions vibrate longer and harder`() {
+        // 「越有后果越重」是分档存在的理由；参数反过来就等于没有档位
+        val press = cueFor(HapticKind.Press)
+        val toggle = cueFor(HapticKind.Toggle)
+        val confirm = cueFor(HapticKind.Confirm)
+
+        assertTrue(press.vibrateMs < toggle.vibrateMs)
+        assertTrue(toggle.vibrateMs < confirm.vibrateMs)
+        assertTrue(press.peakAmplitude < toggle.peakAmplitude)
+        assertTrue(toggle.peakAmplitude < confirm.peakAmplitude)
+    }
+
+    @Test
+    fun `one shot cues stay single segment and gesture is a waveform`() {
+        assertTrue(cueFor(HapticKind.Press).isOneShot)
+        assertTrue(cueFor(HapticKind.Toggle).isOneShot)
+        assertTrue(cueFor(HapticKind.Confirm).isOneShot)
+        // 手势是唯一的两记连击：起手一下，越阈值一下
+        assertFalse(cueFor(HapticKind.Gesture).isOneShot)
+        // 数的是「在震的段」，不是 timings 里的正数（中间 40 мс 的静音也是正数）
+        assertEquals(2, cueFor(HapticKind.Gesture).amplitudes.count { it > 0 })
+    }
+
+    @Test
+    fun `summary names the numbers the user sees in settings`() {
+        val summary = cueFor(HapticKind.Press).summary
+        assertTrue(summary, summary.contains("8 мс"))
+        assertTrue(summary, summary.contains("120"))
+    }
+
+    @Test
+    fun `diagnostics always show three lines`() {
+        val lines = hapticsStateLines(
+            hasVibrator = false,
+            level = HapticsLevel.LIGHT,
+            engine = HapticsEngine.HapticFeedback,
+        )
+        assertEquals(3, lines.size)
+        assertTrue(lines[0], lines[0].contains("hasVibrator"))
+        assertTrue(lines[0], lines[0].contains("нет"))
+        assertTrue(lines[1], lines[1].contains("LIGHT"))
+        assertTrue(lines[2], lines[2].contains("haptic feedback"))
+    }
+
+    @Test
+    fun `probe on off says the level blocked it, not that the device is silent`() {
+        val report = HapticsProbeReport(
+            level = HapticsLevel.OFF,
+            hasVibrator = true,
+            engine = HapticsEngine.VibratorManager,
+            outcomes = listOf(HapticsOutcome.Skipped, HapticsOutcome.Skipped),
+        )
+        assertEquals(0, report.fired)
+        assertTrue(report.resultLine, report.resultLine.contains("OFF"))
+    }
+
+    @Test
+    fun `probe on light reports one of two`() {
+        val cue = cueFor(HapticKind.Confirm)
+        val report = HapticsProbeReport(
+            level = HapticsLevel.LIGHT,
+            hasVibrator = true,
+            engine = HapticsEngine.VibratorManager,
+            outcomes = listOf(
+                HapticsOutcome.Skipped,
+                HapticsOutcome.Sent(cue, HapticsEngine.VibratorManager),
+            ),
+        )
+        assertEquals(1, report.fired)
+        assertTrue(report.resultLine, report.resultLine.contains("1 из 2"))
+        assertTrue(report.resultLine, report.resultLine.contains("Отправлено"))
+    }
+
+    @Test
+    fun `every outcome has a human readable line`() {
+        val cue = cueFor(HapticKind.Press)
+        val lines = listOf(
+            HapticsOutcome.Sent(cue, HapticsEngine.VibratorManager).describe(),
+            HapticsOutcome.FellBack(cue, "no vibrator").describe(),
+            HapticsOutcome.Rejected(cue, "SecurityException").describe(),
+            HapticsOutcome.Unavailable(cue, "hasVibrator() = false").describe(),
+            HapticsOutcome.Skipped.describe(),
+        )
+        lines.forEach { assertTrue(it, it.isNotBlank()) }
+        assertTrue(lines[2], lines[2].contains("SecurityException"))
+        assertTrue(lines[3], lines[3].contains("недоступен"))
+    }
 }

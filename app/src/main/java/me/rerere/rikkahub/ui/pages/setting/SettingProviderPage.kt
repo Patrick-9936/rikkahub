@@ -80,6 +80,7 @@ import me.rerere.hugeicons.stroke.Image02
 import me.rerere.hugeicons.stroke.Search01
 import me.rerere.hugeicons.stroke.Sparkles
 import me.rerere.hugeicons.stroke.Tick02
+import me.rerere.hugeicons.stroke.Wrench01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ui.QRCodeScannerDialog
 import me.rerere.rikkahub.Screen
@@ -98,7 +99,9 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderConfigure
+import me.rerere.rikkahub.ui.pages.setting.components.ProviderEditSheet
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderRequirement
+import me.rerere.rikkahub.ui.pages.setting.components.isReadyToEnable
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.ImageUtils
 import me.rerere.rikkahub.utils.plus
@@ -114,7 +117,10 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val navController = LocalNavController.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val toaster = LocalToaster.current
+    val enabledToast = stringResource(R.string.setting_provider_page_enabled_toast)
     var searchQuery by remember { mutableStateOf("") }
+    var showAddSheet by remember { mutableStateOf(false) }
     val lazyListState = rememberLazyListState()
     var providerToDelete by remember { mutableStateOf<ProviderSetting?>(null) }
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
@@ -175,10 +181,7 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                     ImportProviderButton {
                         addProvider(it.copyProvider(Uuid.random()))
                     }
-                    AddButton { provider ->
-                        addProvider(provider)
-                        navController.navigate(Screen.SettingProviderDetail(providerId = provider.id.toString()))
-                    }
+                    AddProviderButton { showAddSheet = true }
                 },
                 scrollBehavior = scrollBehavior,
                 colors = CustomColors.topBarColors
@@ -214,6 +217,13 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                 shape = CircleShape,
             )
 
+            // Пустой список включённых провайдеров — это тупик: сверху объясняем, что делать
+            if (searchQuery.isBlank() && settings.providers.none { it.enabled }) {
+                ProviderEmptyState(
+                    onAddProvider = { showAddSheet = true },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
 
             LazyColumn(
                 modifier = Modifier
@@ -273,6 +283,22 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                     ?: stringResource(R.string.setting_provider_page_delete_dialog_text)
             )
         }
+
+        AddProviderFlow(
+            visible = showAddSheet,
+            onDismissRequest = { showAddSheet = false },
+            onAdd = { provider ->
+                showAddSheet = false
+                // Ключ уже ввели в диалоге — включаем сразу, иначе человек уходит со списком
+                // из «Отключено» и не понимает, что провайдер готов к работе
+                val enabledNow = !provider.enabled && provider.isReadyToEnable()
+                addProvider(if (enabledNow) provider.copyProvider(enabled = true) else provider)
+                if (enabledNow) {
+                    toaster.show(enabledToast, type = ToastType.Success)
+                }
+                navController.navigate(Screen.SettingProviderDetail(providerId = provider.id.toString()))
+            },
+        )
     }
 }
 
@@ -297,7 +323,9 @@ private fun RecommendProviderButton(
             sheetState = rememberBottomSheetState(
                 initialValue = SheetValue.Hidden,
                 enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-            )
+            ),
+            // В дереве есть LocalOverlayHost: без флага шит уходит в отдельное окно без scrim
+            useOverlayHost = true,
         ) {
             Column(
                 modifier = Modifier
@@ -587,12 +615,24 @@ private fun handleImageQRCode(
 
 
 @Composable
-private fun AddButton(onAdd: (ProviderSetting) -> Unit) {
+private fun AddProviderButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(HugeIcons.Add01, stringResource(R.string.accessibility_add_provider))
+    }
+}
+
+// Шит с типами и диалог конфигурации держим отдельно от кнопки в тулбаре: тот же поток
+// открывается из пустого состояния на странице, иначе пришлось бы держать две копии.
+@Composable
+private fun AddProviderFlow(
+    visible: Boolean,
+    onDismissRequest: () -> Unit,
+    onAdd: (ProviderSetting) -> Unit,
+) {
     // 先选类型：账号型（ChatGPT/Grok）的配置页要凭据，和 API key 型分开；选完再在对话框里填细节
     val dialogState = useEditState<ProviderSetting> {
         onAdd(it.copyProvider(name = it.name.trim()))
     }
-    var showSheet by remember { mutableStateOf(false) }
     val templates = remember {
         listOf(
             ProviderSetting.OpenAI(),
@@ -603,23 +643,19 @@ private fun AddButton(onAdd: (ProviderSetting) -> Unit) {
         )
     }
 
-    IconButton(
-        onClick = { showSheet = true }
-    ) {
-        Icon(HugeIcons.Add01, stringResource(R.string.accessibility_add_provider))
-    }
-
-    if (showSheet) {
+    if (visible) {
         GlassModalBottomSheet(
-            onDismissRequest = { showSheet = false },
+            onDismissRequest = onDismissRequest,
             sheetState = rememberBottomSheetState(
                 initialValue = SheetValue.Hidden,
                 enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-            )
+            ),
+            useOverlayHost = true,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -636,7 +672,7 @@ private fun AddButton(onAdd: (ProviderSetting) -> Unit) {
                         val policy = rememberPanelPolicy()
                         Surface(
                             onClick = {
-                                showSheet = false
+                                onDismissRequest()
                                 dialogState.open(template.copyProvider(Uuid.random()))
                             },
                             shape = rowShape,
@@ -677,42 +713,29 @@ private fun AddButton(onAdd: (ProviderSetting) -> Unit) {
     }
 
     if (dialogState.isEditing) {
-        AlertDialog(
-            onDismissRequest = {
-                dialogState.dismiss()
-            },
-            title = {
-                Text(stringResource(R.string.setting_provider_page_add_provider))
-            },
-            text = {
-                dialogState.currentState?.let {
-                    // 新建时还没落盘，允许在配置里直接切换提供商类型
-                    ProviderConfigure(
-                        provider = it,
-                        allowTypeSwitch = true,
-                        onEdit = { newState -> dialogState.currentState = newState },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        dialogState.confirm()
-                    }
-                ) {
-                    Text(stringResource(R.string.setting_provider_page_add))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        dialogState.dismiss()
-                    }
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        )
+        dialogState.currentState?.let { provider ->
+            // Тот же шит, что у TTS/Media: панель в окне приложения, кнопки внизу,
+            // форма скроллится. AlertDialog не давал прокрутки — последняя карточка
+            // сжималась до пустого прямоугольника и низ контента обрезался.
+            ProviderEditSheet(
+                title = stringResource(R.string.setting_provider_page_add_provider),
+                initial = provider,
+                confirmText = stringResource(R.string.setting_provider_page_add),
+                onConfirm = { updated ->
+                    dialogState.currentState = updated
+                    dialogState.confirm()
+                },
+                onDismiss = { dialogState.dismiss() },
+            ) { value, onValueChange, modifier ->
+                // 新建时还没落盘，允许在配置里直接切换提供商类型
+                ProviderConfigure(
+                    provider = value,
+                    allowTypeSwitch = true,
+                    onEdit = onValueChange,
+                    modifier = modifier.verticalScroll(rememberScrollState()),
+                )
+            }
+        }
     }
 }
 
@@ -731,6 +754,44 @@ private fun ProviderSetting.typeName(): String = when (this) {
     is ProviderSetting.GeminiOAuth -> "Gemini (OAuth)"
 }
 
+// Ни одного включённого провайдера: раньше список просто начинался с карточек «Отключено»
+// и было непонятно, что вообще нужно сделать. Теперь сверху прямое указание и кнопка.
+@Composable
+private fun ProviderEmptyState(
+    onAddProvider: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.setting_provider_page_empty_title),
+                style = MaterialTheme.typography.titleMediumEmphasized,
+            )
+            Text(
+                text = stringResource(R.string.setting_provider_page_empty_desc),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button(onClick = onAddProvider) {
+                Icon(
+                    imageVector = HugeIcons.Add01,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.setting_provider_page_add_provider))
+            }
+        }
+    }
+}
+
 @Composable
 private fun ProviderItem(
     provider: ProviderSetting,
@@ -738,12 +799,15 @@ private fun ProviderItem(
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    // Отключённый провайдер — не ошибка: раньше он заливался errorContainer и весь список
+    // читался как «пять поломок». Теперь выключенная строка просто чуть тише нейтральной,
+    // а errorContainer остаётся за настоящими сбоями (проверка соединения, битый ключ).
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(
             containerColor = if (provider.enabled) {
                 CustomColors.listItemColors.containerColor
-            } else MaterialTheme.colorScheme.errorContainer,
+            } else MaterialTheme.colorScheme.surfaceContainer,
         ),
         onClick = {
             onClick()
@@ -777,7 +841,7 @@ private fun ProviderItem(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Tag(type = if (provider.enabled) TagType.SUCCESS else TagType.WARNING) {
+                    Tag(type = if (provider.enabled) TagType.SUCCESS else TagType.DEFAULT) {
                         Text(stringResource(if (provider.enabled) R.string.setting_provider_page_enabled else R.string.setting_provider_page_disabled))
                     }
                     Tag(type = TagType.INFO) {
@@ -798,6 +862,26 @@ private fun ProviderItem(
                         Tag(type = req.severity) {
                             Text(req.label)
                         }
+                    }
+                }
+                // Тап по строке работал и раньше, но угадать это было нельзя: у выключенного
+                // провайдера нужен явный вход в настройку прямо в строке.
+                if (!provider.enabled || !provider.isReadyToEnable()) {
+                    TextButton(
+                        onClick = onClick,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = HugeIcons.Wrench01,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.setting_provider_page_setup),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                     }
                 }
             }

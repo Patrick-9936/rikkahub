@@ -40,7 +40,7 @@ For scheduler-specific issues, also useful: open Settings → Doctor → Backgro
 
 ## Version + device
 
-- App version: (e.g. `v2.1.16-agent.0`)
+- App version: (e.g. `3.3.4-agent.8`)
 - Android version:
 - Device:
 - OEM aggressive task killer (Xiaomi, Samsung One UI, Honor, Vivo): yes / no / unknown

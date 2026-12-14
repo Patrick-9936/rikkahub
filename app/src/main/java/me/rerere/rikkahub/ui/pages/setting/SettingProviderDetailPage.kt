@@ -145,6 +145,7 @@ import me.rerere.rikkahub.ui.pages.setting.components.GeminiProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.GrokProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderConnectionTestDialog
 import me.rerere.rikkahub.ui.pages.setting.components.SettingProviderQuotaQuery
+import me.rerere.rikkahub.ui.pages.setting.components.isReadyToEnable
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.utils.UiState
@@ -270,10 +271,18 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
                     ProviderDetailTab.CONFIG -> {
                         SettingProviderConfigPage(
                             provider = provider,
-                            onEdit = {
-                                onEdit(it)
+                            onEdit = { updated ->
+                                // Ключ ввели и сохранили — держать провайдера выключенным странно:
+                                // включаем сами. Но только если он и до входа в экран был выключен:
+                                // иначе «выключил тумблер и сохранил» включалось бы обратно.
+                                val enabledNow =
+                                    !provider.enabled && !updated.enabled && updated.isReadyToEnable()
+                                onEdit(if (enabledNow) updated.copyProvider(enabled = true) else updated)
                                 toaster.show(
-                                    context.getString(R.string.setting_provider_page_save_success),
+                                    context.getString(
+                                        if (enabledNow) R.string.setting_provider_page_enabled_toast
+                                        else R.string.setting_provider_page_save_success
+                                    ),
                                     type = ToastType.Success
                                 )
                             },
@@ -440,6 +449,13 @@ private fun SettingProviderConfigPage(
         ProviderConnectionTestDialog(
             internalProvider = internalProvider,
             onDismissRequest = { showTestDialog = false },
+            onSuccess = {
+                // Проверка прошла — если провайдер был выключен, включаем его сами:
+                // «соединение работает, но выключено» — это загадка, а не настройка
+                if (!internalProvider.enabled) {
+                    onEdit(internalProvider.copyProvider(name = internalProvider.name.trim()))
+                }
+            },
         )
     }
 
@@ -931,6 +947,7 @@ private fun ModelPicker(
         GlassModalBottomSheet(
             onDismissRequest = { showModal = false },
             sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+            useOverlayHost = true,
         ) {
             var filterText by remember { mutableStateOf("") }
             val filteredModels = remoteModels.models.filterByKeywords(filterText)
@@ -1616,6 +1633,7 @@ private fun ProviderOverrideSettings(
                 sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
                 // 和服务商详情页同一个底色，里面的分段表单才分得开
                 containerColor = CustomColors.topBarColors.containerColor,
+                useOverlayHost = true,
             ) {
                 var internalProvider by remember(currentEditingProvider) { mutableStateOf(currentEditingProvider) }
 

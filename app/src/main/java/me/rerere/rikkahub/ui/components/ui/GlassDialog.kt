@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -101,7 +103,13 @@ fun GlassDialog(
             // 玻璃自己带内外阴影，再叠一层 tonal elevation 会把亮边压平
             tonalElevation = if (policy.isActiveFor(GlassTarget.PANEL)) 0.dp else 6.dp,
         ) {
-            Column(modifier = Modifier.padding(contentPadding)) {
+            Column(
+                modifier = Modifier
+                    .padding(contentPadding)
+                    // 正文可能比窗口高：让它自己滚，而不是被 Surface 裁掉。
+                    // 没有 `weight` 的子节点在这里是安全的（[GlassDialogBody] 全是 wrap 内容）
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 GlassDialogBody(
                     title = title,
                     text = text,

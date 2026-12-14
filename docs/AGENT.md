@@ -159,11 +159,34 @@ ciphertext). Строки старого формата без префикса 
 
 ## Оформление
 
-`AppearanceSetting` — шрифт интерфейса (`InterfaceFont`: системный, Google Sans Flex,
-Onest, Golos Text), табличные цифры (`tnum`), а также пресеты тем, glass-поверхности
-и motion. `Type.kt` собирает `FontFamily` из вариативных шрифтов в APK;
-`Typography.withAppearance()` применяет шрифт и `tnum` ко всей шкале, а при
-выключенных настройках возвращает исходный объект.
+Единственная точка, где интерфейс «выбирает себя», — `DesignTokens.of(appearance)`
+(`ui/design/DesignTokens.kt`). Три языка: `MATERIAL3` (плоская база), `LIQUID_GLASS`
+(стекло с преломлением) и `MINIMAL` (одна заливка и волосяная обводка). Экраны
+получают готовый `DesignTokens` из `LocalDesign` и не знают, какой язык включён;
+`if (language == …)` допустим только внутри токенов.
+
+Стекло (`ui/components/glass/`) сводится к `GlassPolicy`: `GlassScope`
+(`OFF/BARS/SURFACES/FULL`) × `glassLevel` (0–3) → как рисовать конкретную
+поверхность. Преломление считает AGSL-шейдер (`LiquidGlassShader.kt`): SDF-нормаль,
+сдвиг фона по краю, дисперсия, specular. Нужен API 33+; ниже — деградация до мягкой
+подложки. Фон рисуется двумя снапшотами (`SceneBackdrop`: `chrome` и `page`), потому
+что карточки в контенте должны сэмплировать фон страницы, а не собственный прошлый
+кадр.
+
+`AppearanceSetting` (`data/datastore/`) хранит плотность (0.9/1.0/1.1×), скругления
+0–200 % (`theme/Corner.kt` накладывает множитель на `MaterialTheme.shapes`),
+контраст, `glassLevel`/`glassScope`, шрифт (`InterfaceFont`: системный,
+Google Sans Flex, Onest, Golos Text), табличные цифры (`tnum`), виброотклик и
+аватар/список. `Type.kt` собирает `FontFamily` из вариативных шрифтов в APK, а
+`Typography.withAppearance()` применяет шрифт и `tnum` ко всей шкале.
+
+Правило: язык интерпретирует значения, но не владеет ими. `normalized()` не смотрит
+на `designLanguage`, `withProfileOf()` вызывается только из UI при смене языка — иначе
+переключение туда-обратно теряет настройки пользователя.
+
+Мастер первого запуска — `ui/pages/onboarding/`: шаги `Welcome → Language → Appearance
+→ Providers → Check → Done`, маскот `RikkaMascot` на Canvas, прогресс в
+`OnboardingStore`. Вход заново — `OnboardingEntry` из настроек.
 
 ## Синхронизация с upstream
 

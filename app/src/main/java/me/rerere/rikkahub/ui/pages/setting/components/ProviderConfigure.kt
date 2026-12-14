@@ -33,6 +33,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -264,6 +265,17 @@ internal fun ProviderSetting.ApiKey.defaultBaseUrlForReset(): String {
 
 internal fun ProviderSetting.ApiKey.isUsingDefaultBaseUrl(): Boolean = baseUrl == defaultBaseUrlForReset()
 
+/**
+ * Провайдер заполнен достаточно, чтобы его можно было включить: есть ключ, есть аккаунт
+ * или есть локальные модели. Флаг `enabled` здесь намеренно не смотрится — решают вызывающие:
+ * «включить самому, если человек выключил» и «показать кнопку Настроить».
+ */
+internal fun ProviderSetting.isReadyToEnable(): Boolean = when (this) {
+    is ProviderSetting.ApiKey -> apiKey.isNotBlank()
+    is ProviderSetting.Account -> credential != null
+    else -> models.isNotEmpty()
+}
+
 
 // 地址不是默认值时，输入框右侧出现的恢复默认按钮
 private fun resetBaseUrlButton(
@@ -347,6 +359,17 @@ private fun CardGroupScope.textFieldItem(
         isError = isError,
         minLines = minLines,
         maxLines = maxLines,
+        shape = MaterialTheme.shapes.medium,
+        // Карточка группы уже рисует рамку: вторая рамка у самого поля давала
+        // «карточку в карточке». Поле — заливка внутри карточки, обводка только по фокусу.
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = Color.Transparent,
+            disabledBorderColor = Color.Transparent,
+        ),
         textStyle = if (monospace) {
             MaterialTheme.typography.bodySmall.copy(fontFamily = JetbrainsMono)
         } else LocalTextStyle.current,

@@ -38,6 +38,7 @@ import me.rerere.rikkahub.ui.design.LocalDesign
 import me.rerere.rikkahub.ui.hooks.rememberAmoledDarkMode
 import me.rerere.rikkahub.ui.hooks.rememberCurrentColorMode
 import me.rerere.rikkahub.ui.hooks.rememberUserSettingsState
+import me.rerere.rikkahub.ui.modifier.rememberHapticsDevice
 import me.rerere.rikkahub.utils.getActivity
 
 private val ExtendLightColors = lightExtendColors()
@@ -179,6 +180,9 @@ fun RikkahubTheme(
     // 不等的新实例会让 LocalDesign 失效，于是任何一次点击都重组整棵读它的树。
     val design = remember(appearance) { DesignTokens.of(appearance) }
 
+    // 震动器：一个 App 一个，`VibratorManager` 只在 API 31+ 存在，解析一次就够
+    val hapticsDevice = rememberHapticsDevice()
+
     CompositionLocalProvider(
         LocalDarkMode provides darkTheme,
         LocalExtendColors provides extendColors,
@@ -187,6 +191,7 @@ fun RikkahubTheme(
         LocalDesign provides design,
         LocalMotionScale provides appearance.motionScale,
         LocalHapticsLevel provides appearance.hapticsLevel,
+        LocalHapticsDevice provides hapticsDevice,
         LocalAvatarShapeOption provides appearance.avatarShape,
         LocalListItemStyle provides appearance.listStyle,
         LocalGlassLayerBudget provides glassLayerBudget,

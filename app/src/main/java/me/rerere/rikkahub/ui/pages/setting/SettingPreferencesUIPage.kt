@@ -103,6 +103,9 @@ import me.rerere.rikkahub.ui.design.LocalDesign
 import me.rerere.rikkahub.ui.design.SurfaceKind
 import me.rerere.rikkahub.ui.design.SurfaceSpec
 import me.rerere.rikkahub.ui.design.SurfaceTone
+import me.rerere.rikkahub.ui.modifier.HapticsProbeReport
+import me.rerere.rikkahub.ui.modifier.HapticCue
+import me.rerere.rikkahub.ui.modifier.HapticsOutcome
 import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 import me.rerere.rikkahub.ui.pages.onboarding.OnboardingEntry
 import me.rerere.rikkahub.ui.modifier.rememberHapticsPreview
@@ -124,8 +127,12 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
     val chatFontFamily = rememberChatFontFamily(displaySetting)
     // 选震动档位时当场震一下：OFF 没反应、LIGHT/FULL 有反应，这条设置才算看得见
     val previewHaptics = rememberHapticsPreview()
-    // 「检查震动」按钮用当前已保存的档位走完整分发链
+    // 「检查震动」按钮用当前已保存的档位走完整分发链，报告写着到底走到了哪一层。
+    // key 是档位：换了档，上一档的结论就过期了，不该留在屏幕上。
     val hapticsProbe = rememberAppearanceHaptics()
+    var hapticsReport by remember(appearance.hapticsLevel) {
+        mutableStateOf<HapticsProbeReport?>(null)
+    }
 
     fun updateDisplaySetting(setting: DisplaySetting) {
         displaySetting = setting
@@ -331,10 +338,49 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                                 headlineContent = { Text(stringResource(R.string.setting_appearance_haptics_test_title)) },
                                 supportingContent = { Text(stringResource(appearance.hapticsLevel.testDesc())) },
                             ) {
-                                // 走的是和普通点击一样的 AppearanceHaptics.probe()，不是另开一个 Vibrator：
-                                // 按下去有反应，说明整个档位链路是通的
-                                GlassFilledTonalButton(onClick = { scope.launch { hapticsProbe.probe() } }) {
+                                // 走的是和普通点击一样的 AppearanceHaptics.probe()：同一条
+                                // 档位判断、同一个 Vibrator，所以按下去有反应就说明整条链是通的
+                                GlassFilledTonalButton(
+                                    onClick = { scope.launch { hapticsReport = hapticsProbe.probe() } },
+                                ) {
                                     Text(stringResource(R.string.setting_appearance_haptics_test_action))
+                                }
+                                // 诊断三行：有没有马达、当前档位、走的哪个引擎。
+                                // 用户看不到 logcat，这三行是「到底有没有调用」的唯一证据。
+                                Text(
+                                    text = stringResource(
+                                        R.string.haptics_diag_vibrator,
+                                        stringResource(
+                                            if (hapticsProbe.hasVibrator) R.string.haptics_diag_yes
+                                            else R.string.haptics_diag_no
+                                        ),
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.haptics_diag_level,
+                                        hapticsProbe.level.labelUI(),
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.haptics_diag_engine,
+                                        hapticsProbe.engineLabel,
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val report = hapticsReport
+                                if (report != null) {
+                                    Text(
+                                        text = report.localizedLine(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
                             }
                             switchItem(
@@ -1128,4 +1174,35 @@ private fun deleteCustomChatFontInternal(context: Context, relativePath: String)
     if (fontFile.path.startsWith("${filesDir.path}${File.separator}")) {
         fontFile.delete()
     }
+}
+
+/** Строка результата проверки вибрации. Текст живёт в ресурсах, не в чистом слое. */
+@Composable
+private fun HapticsProbeReport.localizedLine(): String {
+    if (fired == 0) return stringResource(R.string.haptics_probe_off)
+    val tail = outcomes
+        .filter { it !is HapticsOutcome.Skipped }
+        .joinToString(" · ") { it.localized() }
+    return stringResource(R.string.haptics_probe_result, level.name, fired, outcomes.size, tail)
+}
+
+@Composable
+private fun HapticsOutcome.localized(): String = when (this) {
+    is HapticsOutcome.Sent -> stringResource(R.string.haptics_sent, cue.localized(), engine.label)
+    is HapticsOutcome.FellBack -> stringResource(R.string.haptics_fell_back, cue.localized(), cause)
+    is HapticsOutcome.Rejected -> stringResource(R.string.haptics_rejected, cause)
+    is HapticsOutcome.Unavailable -> stringResource(R.string.haptics_unavailable, cause)
+    HapticsOutcome.Skipped -> ""
+}
+
+@Composable
+private fun HapticCue.localized(): String = if (isOneShot) {
+    stringResource(R.string.haptics_cue_one_shot, vibrateMs.toInt(), peakAmplitude)
+} else {
+    stringResource(
+        R.string.haptics_cue_waveform,
+        amplitudes.count { it > 0 },
+        vibrateMs.toInt(),
+        peakAmplitude,
+    )
 }

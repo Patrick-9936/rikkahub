@@ -41,6 +41,6 @@ If you can attach an adb logcat: `adb logcat -d | grep -E "RikkaWebView|BrowserC
 
 ## Version + device
 
-- App version: (Settings → About, e.g. `v2.1.16-agent.0`)
+- App version: (Settings → About, e.g. `3.3.4-agent.8`)
 - Android version: (e.g. Android 14)
 - Device: (e.g. Pixel 8 Pro)

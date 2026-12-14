@@ -6,7 +6,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
+import androidx.compose.foundation.drawBehind
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -24,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.contentColorFor
@@ -49,6 +52,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -294,6 +298,7 @@ fun OverlayDialog(
             maxHeightFraction = 0.9f,
             contentPadding = contentPadding,
             dragHandle = null,
+            scrollable = true,
             content = content,
         )
     }
@@ -304,7 +309,8 @@ fun OverlayDialog(
  *
  * 三件事必须同时成立才算「挡住下面」：
  * 1. scrim 铺满（`fillMaxSize`），整块区域才进命中测试；
- * 2. scrim 上有 `pointerInput` —— 光铺一层 `background` 的节点不报命中，点击会**穿过去**打到页面；
+ * 2. scrim 上有 `pointerInput` —— 光铺一层背景（`background` / `drawBehind`）的节点不报命中，
+ *    点击会**穿过去**打到页面；
  * 3. 面板自己也有一个吞点击的 `pointerInput`，否则点面板上的空白会落到 scrim 上 → 直接关掉。
  */
 @Composable
@@ -324,9 +330,12 @@ private fun OverlayLayer(
     maxHeightFraction: Float,
     contentPadding: Dp = 0.dp,
     dragHandle: @Composable (() -> Unit)?,
+    /** 内容放进自己的滚动容器。对话框开，底部弹窗关（那里的内容用 `weight(1f)`） */
+    scrollable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 进场是一次 alpha + 一点上浮，不需要知道面板多高，所以打开的那一帧不会闪
+    // 进场：位置由下面 `offset` 里的 `(1f - progress) * panelHeight` 决定（从下往上滑），
+    // 这里的 progress 只管淡入和退场。两者都读在 layout/draw 阶段，不改 composition。
     var progressTarget by remember { mutableStateOf(0f) }
     LaunchedEffect(Unit) { progressTarget = 1f }
     val progress by animateFloatAsState(
@@ -396,112 +405,138 @@ private fun OverlayLayer(
     // 所以这里天然就是「只有最上层响应」
     BackHandler(enabled = true) { dismissAnimated() }
 
+    // 高度上限只从**稳定**的屏幕尺寸算：不带 IME、不带 navigationBars。
+    // 之前这里取的是「已经让开键盘」的 `BoxWithConstraints.maxHeight`，而面板高度 = 内容高度，
+    // 键盘动画每推进一帧上限就变一次、面板就重新量一次 —— 「往里面打字时屏幕在抖」。
     Box(modifier = Modifier.fillMaxSize()) {
         // ── scrim ──
-        // 跟着拖拽淡出：手指把面板往下推的时候，底下页面同时亮起来
-        val dragProgress = if (panelHeight > 0f) {
-            (dragOffset / panelHeight).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        val scrimAlpha = OVERLAY_SCRIM_ALPHA * progress * (1f - dragProgress)
+        // 跟着拖拽淡出：手指把面板往下推的时候，底下页面同时亮起来。
+        // alpha 在 draw 阶段算：面板量到新高度时只让这一层重画，不重组整棵树
+        // （开着玻璃时重组等于每帧重录一次快照，观感就是屏幕在抖）。
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = scrimAlpha))
+                .drawBehind {
+                    val dragProgress = if (panelHeight > 0f) {
+                        (dragOffset / panelHeight).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    drawRect(
+                        Color.Black.copy(alpha = OVERLAY_SCRIM_ALPHA * progress * (1f - dragProgress)),
+                    )
+                }
                 .pointerInput(dragToDismiss) {
                     detectTapGestures(onTap = { dismissAnimated() })
                 }
         )
 
         // ── 面板 ──
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                // ime 和导航栏一起让开：键盘弹起来时面板整体上移，只按一次算
-                // （窗口是 adjustResize + edge-to-edge，不会双重位移）
-                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-        ) {
-            val horizontal = when (placement) {
-                OverlayPlacement.Bottom -> Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-
-                OverlayPlacement.Center -> Modifier
-                    .widthIn(min = panelMinWidth, max = panelMaxWidth)
-                    .align(Alignment.Center)
-            }
-            Surface(
-                modifier = modifier
-                    .then(horizontal)
-                    .heightIn(max = maxHeight * maxHeightFraction)
-                    .offset {
-                        IntOffset(
-                            x = 0,
-                            y = (dragOffset + (1f - progress) * 48.dp.toPx()).roundToInt(),
-                        )
-                    }
-                    .onSizeChanged { panelHeight = it.height.toFloat() }
-                    .graphicsLayer { alpha = progress }
-                    // 吞掉面板上的空白点击，否则会落到 scrim 上把浮层关掉
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .then(
-                        if (dragToDismiss) {
-                            Modifier.pointerInput(dragToDismiss) {
-                                detectVerticalDragGestures(
-                                    onDragStart = {
-                                        dragVelocity = 0f
-                                        lastDragTime = 0L
-                                    },
-                                    onDragEnd = { settleAfterDrag() },
-                                    onDragCancel = { settleAfterDrag() },
-                                ) { change, dragAmount ->
-                                    change.consume()
-                                    if (lastDragTime != 0L) {
-                                        val dt = (change.uptimeMillis - lastDragTime).coerceAtLeast(1L)
-                                        dragVelocity = dragAmount / dt.toFloat() * 1000f
-                                    }
-                                    lastDragTime = change.uptimeMillis
-                                    dragOffset = (dragOffset + dragAmount).coerceAtLeast(0f)
-                                }
-                            }
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .then(
-                        if (policy.isActiveFor(GlassTarget.PANEL)) {
-                            Modifier.glassSurfaceFor(
-                                target = GlassTarget.PANEL,
-                                shape = shape,
-                                policy = policy,
-                                backdrop = backdrop,
-                                containerColor = containerColor,
-                            )
-                        } else {
-                            Modifier
-                        }
-                    ),
-                shape = shape,
-                color = policy.containerColorFor(GlassTarget.PANEL, containerColor),
-                contentColor = contentColor,
-                // 玻璃自己带内外阴影；没开玻璃时补一层外投影，观感对上 M3 的弹窗
-                tonalElevation = if (policy.isActiveFor(GlassTarget.PANEL)) 0.dp else tonalElevation,
-                shadowElevation = if (policy.isActiveFor(GlassTarget.PANEL)) 0.dp else 8.dp,
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            // 固定上限：`maxHeight` 来自不带 insets 的根节点，键盘弹出来时它不变
+            val panelMaxHeight = maxHeight * maxHeightFraction
+            // 进场第一帧还没量到面板高度，用整屏高度兜底：从屏幕外面滑进来，而不是原地出现
+            val slideFallbackPx = with(LocalDensity.current) { maxHeight.toPx() }
+            val panelInsets = WindowInsets.ime.union(WindowInsets.navigationBars)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // insets 只在这里读一次，而且是 layout-фаза：键盘动画不触发重组。
+                    // 面板在「让开键盘之后」的区域里贴底（BottomCenter）/居中（Center）
+                    .windowInsetsPadding(panelInsets)
+                    // 面板把这几个 inset 吃掉：调用点里已经写好的 `.imePadding()` 再读会拿到 0。
+                    // 之前没人 consume，面板和内容各改一次高度 —— 这是抖的第二个来源
+                    .consumeWindowInsets(panelInsets),
             ) {
-                Column(
-                    modifier = Modifier
+                val horizontal = when (placement) {
+                    OverlayPlacement.Bottom -> Modifier
                         .fillMaxWidth()
-                        .padding(contentPadding),
-                    horizontalAlignment = Alignment.Start,
-                ) {
-                    // M3 的拖拽条自己居中、内容左对齐，两者不在同一个对齐方式上
-                    if (dragHandle != null) {
-                        Box(modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                            dragHandle()
+                        .align(Alignment.BottomCenter)
+
+                    OverlayPlacement.Center -> Modifier
+                        .widthIn(min = panelMinWidth, max = panelMaxWidth)
+                        .align(Alignment.Center)
+                }
+                Surface(
+                    modifier = modifier
+                        .then(horizontal)
+                        // 固定上限 + wrap 高度：内容短就贴底变矮，内容长就顶到上限；
+                        // 上限不随键盘变化，所以量出来的高度也不会跟着键盘重算
+                        .heightIn(max = panelMaxHeight)
+                        // 进场：从下面滑上来，位移等于面板自己的高度，不是原地淡入
+                        .offset {
+                            val slidePx = if (panelHeight > 0f) panelHeight else slideFallbackPx
+                            IntOffset(
+                                x = 0,
+                                y = (dragOffset + (1f - progress) * slidePx).roundToInt(),
+                            )
                         }
+                        .onSizeChanged { panelHeight = it.height.toFloat() }
+                        .graphicsLayer { alpha = progress }
+                        // 吞掉面板上的空白点击，否则会落到 scrim 上把浮层关掉
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .then(
+                            if (dragToDismiss) {
+                                Modifier.pointerInput(dragToDismiss) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            dragVelocity = 0f
+                                            lastDragTime = 0L
+                                        },
+                                        onDragEnd = { settleAfterDrag() },
+                                        onDragCancel = { settleAfterDrag() },
+                                    ) { change, dragAmount ->
+                                        change.consume()
+                                        if (lastDragTime != 0L) {
+                                            val dt = (change.uptimeMillis - lastDragTime).coerceAtLeast(1L)
+                                            dragVelocity = dragAmount / dt.toFloat() * 1000f
+                                        }
+                                        lastDragTime = change.uptimeMillis
+                                        dragOffset = (dragOffset + dragAmount).coerceAtLeast(0f)
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .then(
+                            if (policy.isActiveFor(GlassTarget.PANEL)) {
+                                Modifier.glassSurfaceFor(
+                                    target = GlassTarget.PANEL,
+                                    shape = shape,
+                                    policy = policy,
+                                    backdrop = backdrop,
+                                    containerColor = containerColor,
+                                )
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    shape = shape,
+                    color = policy.containerColorFor(GlassTarget.PANEL, containerColor),
+                    contentColor = contentColor,
+                    // 玻璃自己带内外阴影；没开玻璃时补一层外投影，观感对上 M3 的弹窗
+                    tonalElevation = if (policy.isActiveFor(GlassTarget.PANEL)) 0.dp else tonalElevation,
+                    shadowElevation = if (policy.isActiveFor(GlassTarget.PANEL)) 0.dp else 8.dp,
+                ) {
+                    val scrollState = rememberScrollState()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(contentPadding)
+                            // 对话框内容可能比上限高：给它自己的滚动，而不是被 Surface 裁掉。
+                            // 底部弹窗不加：调用点的内容里有 `weight(1f)`，放进滚动容器会量成 0
+                            .then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier),
+                        horizontalAlignment = Alignment.Start,
+                    ) {
+                        // M3 的拖拽条自己居中、内容左对齐，两者不在同一个对齐方式上
+                        if (dragHandle != null) {
+                            Box(modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                                dragHandle()
+                            }
+                        }
+                        content()
                     }
-                    content()
                 }
             }
         }

@@ -1,11 +1,13 @@
 package me.rerere.rikkahub.ui.theme
 
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import me.rerere.rikkahub.data.datastore.AppearanceSetting
 import me.rerere.rikkahub.data.datastore.AvatarShapeOption
 import me.rerere.rikkahub.data.datastore.HapticsLevel
 import me.rerere.rikkahub.data.datastore.ListItemStyle
+import me.rerere.rikkahub.ui.modifier.HapticsDevice
 
 /**
  * 外观设置的分发点。
@@ -20,6 +22,15 @@ val LocalMotionScale = compositionLocalOf { 1f }
 
 /** 震动反馈强度，按压组件和发送按钮读它。 */
 val LocalHapticsLevel = compositionLocalOf { HapticsLevel.OFF }
+
+/**
+ * 直连硬件的震动器，整个 App 一份。
+ *
+ * 用 static 版本：这个对象一次解析、永不变化，读到它的组合不需要因为它的「更新」失效
+ * （它也不会更新）。解析本身有成本（`VibratorManager` / 系统服务），所以由主题在根部
+ * 提供，页面和控件只读 [LocalHapticsDevice]。
+ */
+val LocalHapticsDevice = staticCompositionLocalOf<HapticsDevice?> { null }
 
 /** 头像轮廓，[rememberAvatarShape] 读它。 */
 val LocalAvatarShapeOption = compositionLocalOf { AvatarShapeOption.CIRCLE }

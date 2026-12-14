@@ -51,7 +51,9 @@ internal fun <T> ProviderTypeSheet(
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-        )
+        ),
+        // без флага шит открывается отдельным окном мимо LocalOverlayHost — без scrim
+        useOverlayHost = true,
     ) {
         Column(
             modifier = Modifier
@@ -127,6 +129,7 @@ internal fun <T> ProviderEditSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
         ),
+        useOverlayHost = true,
     ) {
         Column(
             modifier = Modifier

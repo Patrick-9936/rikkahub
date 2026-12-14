@@ -54,6 +54,8 @@ import org.koin.compose.koinInject
 fun ProviderConnectionTestDialog(
     internalProvider: ProviderSetting,
     onDismissRequest: () -> Unit,
+    // срабатывает один раз на удачную проверку: вызывающий сам решает, что делать (включить провайдера)
+    onSuccess: () -> Unit = {},
 ) {
     val providerManager = koinInject<ProviderManager>()
     val scope = rememberCoroutineScope()
@@ -143,6 +145,7 @@ fun ProviderConnectionTestDialog(
                                     .filterIsInstance<UIMessagePart.Text>()
                                     .joinToString("") { it.text }
                                 nonStreamingState = UiState.Success(text)
+                                onSuccess()
                             }.onFailure { nonStreamingState = UiState.Error(it) }
                         }
                         launch {
@@ -289,6 +292,7 @@ private fun TestResultItem(
         GlassModalBottomSheet(
             onDismissRequest = { showErrorSheet = false },
             sheetState = sheetState,
+            useOverlayHost = true,
         ) {
             Column(
                 modifier = Modifier
