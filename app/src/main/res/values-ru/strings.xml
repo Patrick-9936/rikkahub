@@ -1156,7 +1156,7 @@
   <string name="setting_appearance_avatar_rounded_square">Мягкий квадрат</string>
   <string name="setting_appearance_motion_section">Движение и отклик</string>
   <string name="setting_appearance_motion_title">Скорость анимаций</string>
-  <string name="setting_appearance_motion_desc">0% — без анимаций, 100% — как задумано в теме.</string>
+  <string name="setting_appearance_motion_desc" formatted="false">0% — без анимаций, 100% — как задумано в теме.</string>
   <string name="setting_appearance_haptics_title">Тактильный отклик</string>
   <string name="setting_appearance_haptics_desc">Вибрация при нажатии и отправке.</string>
   <string name="setting_appearance_haptics_off">Выключен</string>
@@ -3220,7 +3220,7 @@
   <string name="setting_termux_apt_wrap_desc">Добавлять DEBIAN_FRONTEND=noninteractive, чтобы apt не зависал на интерактивных вопросах.</string>
   <string name="setting_termux_command_timeout">Тайм-аут команды по умолчанию</string>
   <string name="setting_termux_command_timeout_desc">Сколько ждать вывода фоновой команды оболочки. От 5 до 600 секунд.</string>
-  <string name="setting_termux_help_allow_external_apps_body">В Termux выполните:\n\n  mkdir -p ~/.termux\n  echo 'allow-external-apps=true' >> ~/.termux/termux.properties\n\nЗатем принудительно остановите Termux через «Информацию о приложении» Android и откройте заново. После этого нажмите строку проверки выше, чтобы убедиться, что связь работает.</string>
+  <string name="setting_termux_help_allow_external_apps_body">В Termux выполните:\n\n  mkdir -p ~/.termux\n  echo \'allow-external-apps=true\' >> ~/.termux/termux.properties\n\nЗатем принудительно остановите Termux через «Информацию о приложении» Android и откройте заново. После этого нажмите строку проверки выше, чтобы убедиться, что связь работает.</string>
   <string name="setting_termux_help_allow_external_apps_title">Как включить allow-external-apps</string>
   <string name="setting_termux_max_stderr">Лимит захвата stderr</string>
   <string name="setting_termux_max_stderr_desc">Максимум байт stderr, передаваемых ИИ за одну команду. От 500 до 16 000.</string>
