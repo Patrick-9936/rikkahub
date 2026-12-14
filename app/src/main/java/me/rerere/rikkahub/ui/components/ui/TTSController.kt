@@ -7,14 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -144,7 +141,7 @@ private fun PlayPauseButton(
     playbackState: PlaybackState,
     ttsState: CustomTtsState
 ) {
-    FilledTonalIconButton(
+    GlassFilledTonalIconButton(
         onClick = {
             when (playbackState.status) {
                 PlaybackStatus.Playing -> {
@@ -156,10 +153,9 @@ private fun PlayPauseButton(
                 }
             }
         },
-        colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-        )
+        // 颜色作为「玻璃的底色」传进去：开关玻璃时它变成半透明的同一块 tertiaryContainer
+        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
     ) {
         Icon(
             imageVector = if (playbackState.status == PlaybackStatus.Playing) HugeIcons.Pause else HugeIcons.Play,
@@ -200,7 +196,7 @@ private fun SpeedButton(
     playbackState: PlaybackState,
     ttsState: CustomTtsState
 ) {
-    TextButton(
+    GlassTextButton(
         onClick = {
             when (playbackState.speed) {
                 0.8f -> {

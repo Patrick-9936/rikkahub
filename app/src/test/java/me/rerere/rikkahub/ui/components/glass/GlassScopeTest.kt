@@ -57,13 +57,19 @@ class GlassScopeTest {
     }
 
     @Test
-    fun `surfaces scope adds panels cards and buttons but not list items`() {
+    fun `surfaces scope adds panels cards buttons and controls but not list items`() {
         assertEquals(
-            setOf(GlassTarget.BAR, GlassTarget.PANEL, GlassTarget.CARD, GlassTarget.BUTTON),
+            setOf(
+                GlassTarget.BAR,
+                GlassTarget.PANEL,
+                GlassTarget.CARD,
+                GlassTarget.BUTTON,
+                GlassTarget.CONTROL,
+            ),
             glassTargetsInScope(GlassScope.SURFACES),
         )
         assertEquals(0, glassTargetLevel(GlassScope.SURFACES, 3, GlassTarget.LIST_ITEM))
-        for (target in listOf(GlassTarget.PANEL, GlassTarget.CARD, GlassTarget.BUTTON)) {
+        for (target in listOf(GlassTarget.PANEL, GlassTarget.CARD, GlassTarget.BUTTON, GlassTarget.CONTROL)) {
             assertTrue("$target must be glassy at SURFACES", glassTargetLevel(GlassScope.SURFACES, 1, target) > 0)
         }
     }
@@ -84,8 +90,15 @@ class GlassScopeTest {
         // 面板没有快照时走 backdrop 分支，没有 haze 时就是手绘层
         assertEquals(GlassPaint.BLUR, glassTargetPaint(GlassScope.BARS, 2, GlassTarget.BAR, false))
         assertEquals(GlassPaint.BACKDROP, glassTargetPaint(GlassScope.BARS, 2, GlassTarget.BAR, true))
-        // 卡片/按钮/气泡在数量上不可控，永远不采样
-        for (target in listOf(GlassTarget.CARD, GlassTarget.BUTTON, GlassTarget.LIST_ITEM)) {
+        // Карточки, кнопки, контролы и пузыри — количество не ограничено: не сэмплируем
+        for (
+            target in listOf(
+                GlassTarget.CARD,
+                GlassTarget.BUTTON,
+                GlassTarget.CONTROL,
+                GlassTarget.LIST_ITEM,
+            )
+        ) {
             for (backdrop in listOf(true, false)) {
                 assertEquals(
                     GlassPaint.TINT,
@@ -103,6 +116,7 @@ class GlassScopeTest {
             // 3 级的色散彩边落在每张卡片上会变成噪点，封顶 2 级
             assertTrue(glassTargetLevel(GlassScope.SURFACES, level, GlassTarget.CARD) <= 2)
             assertTrue(glassTargetLevel(GlassScope.SURFACES, level, GlassTarget.BUTTON) <= 2)
+            assertTrue(glassTargetLevel(GlassScope.SURFACES, level, GlassTarget.CONTROL) <= 2)
             // 一屏几十个气泡，只能是最轻的一档
             assertEquals(1, glassTargetLevel(GlassScope.FULL, level, GlassTarget.LIST_ITEM))
         }
@@ -133,6 +147,28 @@ class GlassScopeTest {
         val bubble = glassTargetTintAlpha(GlassScope.FULL, level, GlassTarget.LIST_ITEM)
         assertTrue(card > bar)
         assertTrue(bubble > card)
+    }
+
+    @Test
+    fun `controls never take a sampling slot`() {
+        // Кнопок и контролов на экране десятки: их цена — один drawWithCache, не проход сэмплирования.
+        // Значит и снапшот фона им не нужен, и квота карточек не тратится.
+        assertFalse(GlassTarget.CONTROL.samplesPageSnapshot)
+        for (scope in GlassScope.entries) {
+            for (level in 1..3) {
+                for (backdrop in listOf(true, false)) {
+                    assertEquals(
+                        "CONTROL at $scope/$level",
+                        if (glassTargetLevel(scope, level, GlassTarget.CONTROL) > 0) {
+                            GlassPaint.TINT
+                        } else {
+                            GlassPaint.NONE
+                        },
+                        glassTargetPaint(scope, level, GlassTarget.CONTROL, backdrop),
+                    )
+                }
+            }
+        }
     }
 
     @Test

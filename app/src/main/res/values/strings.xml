@@ -3361,4 +3361,19 @@
   <string name="setting_provider_page_empty_title">No provider is enabled</string>
   <string name="setting_provider_page_empty_desc">Add a provider to start chatting</string>
   <string name="setting_provider_page_enabled_toast">Provider enabled</string>
+  <!-- быстрый онбординг провайдеров и подсказки Рикки -->
+  <string name="setting_provider_page_quick_add_desc">Pick a provider — the address and a starting model are filled in. You only need the key.</string>
+  <string name="setting_provider_page_add_other">Other — set up manually</string>
+  <string name="setting_provider_page_paste_from_clipboard">Paste from clipboard: %1$s</string>
+  <string name="setting_provider_page_error_invalid_key">Key rejected. Check that it was copied in full and that the account has access to %1$s.</string>
+  <string name="setting_provider_page_error_invalid_key_noname">Key rejected. Check that it was copied in full and that the account has access to the model.</string>
+  <string name="setting_provider_page_error_quota">The key works, but the account is out of quota (429). Top up or wait for the limit to reset.</string>
+  <string name="setting_provider_page_error_model_missing">%1$s is not available on this account. Pick another model in the Models tab.</string>
+  <string name="setting_provider_page_error_network">Couldn\'t reach the server. Check the connection and the Base URL.</string>
+  <string name="setting_provider_page_rikka_no_model">The provider is set up, but no model is chosen yet. Show models?</string>
+  <string name="setting_provider_page_rikka_show_models">Show models</string>
+  <string name="setting_provider_page_wizard_next">Done, next</string>
+  <string name="setting_provider_page_wizard_next_desc">The setup wizard is waiting — continue to the check.</string>
+  <string name="onboarding_bubble_providers_none">I can\'t answer yet — I need a provider. Start with OpenAI?</string>
+  <string name="onboarding_providers_start_openai">Start with OpenAI</string>
 </resources>

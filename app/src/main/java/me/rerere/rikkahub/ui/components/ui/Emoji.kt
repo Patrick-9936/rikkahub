@@ -29,6 +29,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
+import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -276,14 +279,25 @@ private fun EmojiModifierPicker(
             dismissOnClickOutside = true
         )
     ) {
+        // Это Popup — своё окно. Снапшот страницы сюда не достаёт, поэтому у поверхности
+        // только тинт + кромка + specular (PANEL с backdropAvailable = false), без преломления.
+        val panelPolicy = rememberPanelPolicy()
+        val glassOn = panelPolicy.isActiveFor(GlassTarget.PANEL)
+        val panelShape = scaledCornerShape(12.dp)
         Surface(
             modifier = Modifier
                 .wrapContentSize()
-                .padding(16.dp),
-            shape = scaledCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 8.dp,
-            tonalElevation = 8.dp
+                .padding(16.dp)
+                .glassSurfaceFor(
+                    target = GlassTarget.PANEL,
+                    shape = panelShape,
+                    policy = panelPolicy,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            shape = panelShape,
+            color = panelPolicy.containerColorFor(GlassTarget.PANEL, MaterialTheme.colorScheme.surface),
+            shadowElevation = if (glassOn) 0.dp else 8.dp,
+            tonalElevation = if (glassOn) 0.dp else 8.dp
         ) {
             Column(
                 modifier = Modifier.padding(16.dp)

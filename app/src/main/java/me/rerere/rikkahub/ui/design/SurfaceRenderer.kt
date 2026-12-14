@@ -31,7 +31,7 @@ enum class SurfaceKind {
     /** FAB、对话框按钮、分段按钮、工具栏按钮 */
     BUTTON,
 
-    /** 开关、勾选框这类嵌在别的表面里的小控件 */
+    /** 开关、勾选框这类嵌在别的表面里的小控件：только тинт, без сэмплирования */
     CONTROL,
 }
 
@@ -149,7 +149,7 @@ private val SurfaceKind.glassTarget: GlassTarget?
         SurfaceKind.CARD -> GlassTarget.CARD
         SurfaceKind.LIST_ITEM -> GlassTarget.LIST_ITEM
         SurfaceKind.BUTTON -> GlassTarget.BUTTON
-        SurfaceKind.CONTROL -> null
+        SurfaceKind.CONTROL -> GlassTarget.CONTROL
     }
 
 /** 档位 → M3 的 surface 角色。语言想给别的颜色时走 [SurfaceSpec.containerColor]。 */

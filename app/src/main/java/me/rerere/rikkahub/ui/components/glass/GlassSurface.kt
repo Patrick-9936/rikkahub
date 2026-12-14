@@ -33,6 +33,7 @@ import me.rerere.rikkahub.ui.theme.LocalLiquidGlassBackdrop
  * | [GlassTarget.PANEL]    | над контентом / своё окно | `chrome` | то же; в своём окне снапшот не сходится и остаётся TINT |
  * | [GlassTarget.CARD]     | в контенте            | `page`  | под карточкой только фон: `chrome` был бы самосэмплингом |
  * | [GlassTarget.BUTTON]   | в контенте            | `page`  | то же |
+ * | [GlassTarget.CONTROL]  | в контенте            | —       | десятки на экран: TINT из бюджета кадра |
  * | [GlassTarget.LIST_ITEM]| в контенте            | —       | слишком много на экран; пока остаётся TINT (см. [samplesPageSnapshot]) |
  *
  * Снапшоты живут в [LocalSceneBackdrop] (`Chrome` + `page`, см. `SceneBackdrop.kt`).
@@ -47,6 +48,14 @@ fun Modifier.glassSurfaceFor(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     edges: Boolean = true,
     dropShadow: Boolean = false,
+    /**
+     * Множитель плотности заливки поверх [GlassPolicy.tintAlphaFor].
+     *
+     * Нужен там, где одна и та же цель рисует поверхности с разной ролью: `OutlinedButton`
+     * не должен получить ту же плотность, что залитая тональная кнопка, иначе он перестаёт
+     * быть контурным. Единица = ровно поведение до этого параметра.
+     */
+    tintAlphaScale: Float = 1f,
 ): Modifier {
     val level = policy.levelFor(target)
     if (level <= 0) return this
@@ -79,6 +88,16 @@ fun Modifier.glassSurfaceFor(
     }
     val effectiveBackdrop = if (effectivePaint == GlassPaint.BACKDROP) snapshot else null
 
+    // Под настоящим преломлением плоской заливке не нужно столько плотности, сколько ей нужно
+    // было без него: 0.72 (карточка 2 уровня) гасил бы излом фона на две трети.
+    // Текст по-прежнему читается — за него теперь отвечают размытие, кромка и specular.
+    val baseTint = if (samplesPage && slotGranted) {
+        policy.tintAlphaFor(target) * SAMPLED_SURFACE_TINT_SHARE
+    } else {
+        policy.tintAlphaFor(target)
+    }
+    val tintAlpha = (baseTint * tintAlphaScale).coerceIn(0f, 1f)
+
     var modifier: Modifier = this
     if (dropShadow) {
         // 投影必须在 clip 之前，否则会被 Surface 内部的形状裁剪吃掉
@@ -89,14 +108,7 @@ fun Modifier.glassSurfaceFor(
         shape = shape,
         level = level,
         containerColor = containerColor,
-        // Под настоящим преломлением плоской заливке не нужно столько плотности, сколько ей нужно
-        // было без него: 0.72 (карточка 2 уровня) гасил бы излом фона на две трети.
-        // Текст по-прежнему читается — за него теперь отвечают размытие, кромка и specular.
-        tintAlpha = if (samplesPage && slotGranted) {
-            policy.tintAlphaFor(target) * SAMPLED_SURFACE_TINT_SHARE
-        } else {
-            policy.tintAlphaFor(target)
-        },
+        tintAlpha = tintAlpha,
         paint = effectivePaint,
         edges = edges,
         // 弹窗/对话框拿不到快照，但面积大、数量少：值得给它们一遍「只打光」的着色器。

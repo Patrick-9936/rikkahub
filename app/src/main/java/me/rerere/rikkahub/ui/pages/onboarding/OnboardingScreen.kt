@@ -92,6 +92,13 @@ private enum class DesignChoice {
 private const val PROVIDER_ROWS = 8
 
 /**
+ * Значение `startStep` по умолчанию: начать с шага, сохранённого в [OnboardingStore].
+ * Так мастер продолжается там, где остановился, — в том числе после похода в настройки
+ * провайдеров и после пересоздания активности.
+ */
+internal const val RESUME_FROM_STORE = -1
+
+/**
  * Мастер первого запуска «Помощник Рикка».
  *
  * Экран самодостаточен: настройки читает из [SettingsStore], флаг проходимости пишет в
@@ -101,7 +108,7 @@ private const val PROVIDER_ROWS = 8
 @Composable
 fun OnboardingScreen(
     modifier: Modifier = Modifier,
-    startStep: Int = 0,
+    startStep: Int = RESUME_FROM_STORE,
     onStepChange: (Int) -> Unit = {},
     onOpenProviders: () -> Unit = {},
     onFinished: () -> Unit = {},
@@ -112,7 +119,12 @@ fun OnboardingScreen(
     val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    var step by rememberSaveable { mutableIntStateOf(OnboardingStep.fromIndex(startStep).index) }
+    // Явный шаг главнее сохранённого: мастер из настроек открывается с тем, что ему передали
+    val initialStep = remember(startStep) {
+        val stored = onboardingStore.state.value?.lastStep ?: 0
+        OnboardingStep.fromIndex(if (startStep == RESUME_FROM_STORE) stored else startStep).index
+    }
+    var step by rememberSaveable { mutableIntStateOf(initialStep) }
     var languageTag by rememberSaveable {
         mutableStateOf(currentAppLanguageTag(context) ?: Locale.getDefault().language)
     }
@@ -134,8 +146,21 @@ fun OnboardingScreen(
         goTo(OnboardingStep.fromIndex(step - 1))
     }
 
+    // Шаг может прийти снаружи: «Готово, дальше» в настройках провайдеров пишет следующий шаг
+    // в стор и уводит на чат. Здесь мастер появится заново и догонит записанный шаг — запись
+    // из DataStore может прийти как до, так и после первого кадра, поэтому слушаем поток.
+    // Только для автоматического мастера: мастер, открытый из настроек с явным шагом, не прыгает.
+    val storeProgress by onboardingStore.state.collectAsStateWithLifecycle()
+    LaunchedEffect(storeProgress?.lastStep, startStep) {
+        if (startStep != RESUME_FROM_STORE) return@LaunchedEffect
+        val target = storeProgress?.lastStep ?: return@LaunchedEffect
+        if (target > step) goTo(OnboardingStep.fromIndex(target))
+    }
+
     val checked = remember(settings, checksRun) { evaluateOnboardingChecks(context, settings) }
     val checkById = checked.associateBy { it.id }
+    // Настроен ли хоть один провайдер: от этого зависит, что Рикка говорит на своём шаге
+    val providersReady = remember(settings) { settings.providers.any { it.isConfigured() } }
 
     // Спеки читаем здесь: transitionSpec у AnimatedContent — не @Composable, MaterialTheme
     // внутри него недоступен.
@@ -190,12 +215,23 @@ fun OnboardingScreen(
                 Box(modifier = Modifier.size(104.dp)) {
                     MascotGlow(modifier = Modifier.fillMaxSize())
                     RikkaMascot(
-                        state = mascotStateFor(step),
+                        state = mascotStateFor(step, providersReady),
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
                 OnboardingSpeechBubble(
-                    text = stringResource(bubbleResFor(step)),
+                    text = stringResource(
+                        when (OnboardingStep.fromIndex(step)) {
+                            // Пустая настройка — Рикка называет первый шаг, а не читает общий текст
+                            OnboardingStep.Providers -> if (providersReady) {
+                                R.string.onboarding_bubble_providers
+                            } else {
+                                R.string.onboarding_bubble_providers_none
+                            }
+
+                            else -> bubbleResFor(step)
+                        }
+                    ),
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -268,6 +304,7 @@ fun OnboardingScreen(
                                 .map { it.name to it.isConfigured() }
                                 .sortedByDescending { it.second }
                                 .take(PROVIDER_ROWS),
+                            providersReady = providersReady,
                             onOpenProviders = onOpenProviders,
                         )
 
@@ -340,12 +377,15 @@ fun OnboardingScreen(
     }
 }
 
-private fun mascotStateFor(step: Int): MascotState = when (OnboardingStep.fromIndex(step)) {
-    OnboardingStep.Welcome -> MascotState.Happy
-    OnboardingStep.Language, OnboardingStep.Appearance -> MascotState.Pointing
-    OnboardingStep.Providers, OnboardingStep.Check -> MascotState.Thinking
-    OnboardingStep.Done -> MascotState.Happy
-}
+private fun mascotStateFor(step: Int, providersReady: Boolean): MascotState =
+    when (OnboardingStep.fromIndex(step)) {
+        OnboardingStep.Welcome -> MascotState.Happy
+        OnboardingStep.Language, OnboardingStep.Appearance -> MascotState.Pointing
+        // Ничего не настроено — Рикка показывает на список; настроено — думает о проверке
+        OnboardingStep.Providers -> if (providersReady) MascotState.Thinking else MascotState.Pointing
+        OnboardingStep.Check -> MascotState.Thinking
+        OnboardingStep.Done -> MascotState.Happy
+    }
 
 private fun bubbleResFor(step: Int): Int = when (OnboardingStep.fromIndex(step)) {
     OnboardingStep.Welcome -> R.string.onboarding_bubble_welcome
@@ -519,6 +559,7 @@ private fun PreviewCard() {
 @Composable
 private fun ProvidersStep(
     providers: List<Pair<String, Boolean>>,
+    providersReady: Boolean,
     onOpenProviders: () -> Unit,
 ) {
     OnboardingCard {
@@ -541,7 +582,16 @@ private fun ProvidersStep(
             onClick = onOpenProviders,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(stringResource(R.string.onboarding_providers_manage))
+            Text(
+                stringResource(
+                    if (providersReady) {
+                        R.string.onboarding_providers_manage
+                    } else {
+                        // Пустой список: кнопка называет первый конкретный шаг, а не «настройки»
+                        R.string.onboarding_providers_start_openai
+                    }
+                )
+            )
         }
     }
 }

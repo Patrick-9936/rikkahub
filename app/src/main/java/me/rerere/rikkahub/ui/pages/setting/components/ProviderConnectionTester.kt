@@ -95,19 +95,22 @@ fun ProviderConnectionTestDialog(
                 TestResultItem(
                     label = stringResource(R.string.setting_provider_page_test_non_streaming),
                     state = nonStreamingState,
-                    resultText = (nonStreamingState as? UiState.Success)?.data ?: ""
+                    resultText = (nonStreamingState as? UiState.Success)?.data ?: "",
+                    modelName = model?.displayName ?: model?.modelId,
                 )
 
                 TestResultItem(
                     label = stringResource(R.string.setting_provider_page_test_streaming),
                     state = streamingState,
-                    resultText = streamingText
+                    resultText = streamingText,
+                    modelName = model?.displayName ?: model?.modelId,
                 )
 
                 TestResultItem(
                     label = stringResource(R.string.setting_provider_page_test_tool_call),
                     state = toolsState,
-                    resultText = (toolsState as? UiState.Success)?.data ?: ""
+                    resultText = (toolsState as? UiState.Success)?.data ?: "",
+                    modelName = model?.displayName ?: model?.modelId,
                 )
             }
         },
@@ -229,7 +232,8 @@ fun ProviderConnectionTestDialog(
 private fun TestResultItem(
     label: String,
     state: UiState<String>,
-    resultText: String
+    resultText: String,
+    modelName: String? = null,
 ) {
     var showErrorSheet by remember { mutableStateOf(false) }
 
@@ -271,16 +275,28 @@ private fun TestResultItem(
                     )
                 }
             }
-            is UiState.Error -> Text(
-                text = state.error.message ?: "Error",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.extendColors.red6,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            is UiState.Error -> Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable { showErrorSheet = true }
-            )
+                    .clickable { showErrorSheet = true },
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                // Что делать, а не только код ответа: голый «401» человеку ничего не говорит
+                providerErrorAdvice(state.error.message, modelName)?.let { advice ->
+                    Text(
+                        text = advice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = state.error.message ?: "Error",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.extendColors.red6,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 
@@ -306,6 +322,12 @@ private fun TestResultItem(
                     text = label,
                     style = MaterialTheme.typography.titleMedium
                 )
+                providerErrorAdvice(state.error.message, modelName)?.let { advice ->
+                    Text(
+                        text = advice,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
                 Text(
                     text = state.error.message ?: "Error",
                     style = MaterialTheme.typography.bodyMedium,

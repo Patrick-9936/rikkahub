@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,7 +58,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -69,7 +72,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.ui.toast.ToastType
 import me.rerere.ui.toast.ToasterState
 import kotlin.uuid.Uuid
+import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderSetting
+import me.rerere.ai.provider.QuotaQuery
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.Camera01
@@ -85,6 +90,7 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ui.QRCodeScannerDialog
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.RECOMMENDED_PROVIDERS
+import me.rerere.rikkahub.data.datastore.getCurrentChatModel
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.AutoAIIcon
 import me.rerere.rikkahub.ui.components.ui.ItemAction
@@ -100,8 +106,12 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderEditSheet
+import me.rerere.rikkahub.ui.pages.setting.components.ProviderMascotHint
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderRequirement
 import me.rerere.rikkahub.ui.pages.setting.components.isReadyToEnable
+import me.rerere.rikkahub.ui.pages.onboarding.MascotGlow
+import me.rerere.rikkahub.ui.pages.onboarding.MascotState
+import me.rerere.rikkahub.ui.pages.onboarding.RikkaMascot
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.ImageUtils
 import me.rerere.rikkahub.utils.plus
@@ -121,6 +131,9 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
     val enabledToast = stringResource(R.string.setting_provider_page_enabled_toast)
     var searchQuery by remember { mutableStateOf("") }
     var showAddSheet by remember { mutableStateOf(false) }
+    // «Начнём с OpenAI» из пустого состояния: шит со списком не нужен, открываем форму сразу
+    var startWith by remember { mutableStateOf<ProviderSetting?>(null) }
+    val presets = rememberQuickAddProviders()
     val lazyListState = rememberLazyListState()
     var providerToDelete by remember { mutableStateOf<ProviderSetting?>(null) }
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
@@ -217,12 +230,27 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                 shape = CircleShape,
             )
 
-            // Пустой список включённых провайдеров — это тупик: сверху объясняем, что делать
-            if (searchQuery.isBlank() && settings.providers.none { it.enabled }) {
-                ProviderEmptyState(
-                    onAddProvider = { showAddSheet = true },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
+            // Провайдер и модель — разные вещи, и без второй чат не ответит. «Включён» здесь
+            // значит «включён и заполнен»: у встроенных провайдеров тумблер может стоять, а
+            // ключа не быть, и подсказка нужна именно в этом случае.
+            val hasUsableProvider = settings.providers.any { it.enabled && it.isReadyToEnable() }
+            val hasChatModel = settings.getCurrentChatModel() != null
+            if (searchQuery.isBlank()) {
+                if (!hasUsableProvider) {
+                    ProviderEmptyState(
+                        onStartWithOpenAI = { startWith = presets.first().build() },
+                        onAddProvider = { showAddSheet = true },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                } else if (!hasChatModel) {
+                    ProviderMascotHint(
+                        state = MascotState.Pointing,
+                        text = stringResource(R.string.setting_provider_page_rikka_no_model),
+                        actionLabel = stringResource(R.string.setting_provider_page_rikka_show_models),
+                        onAction = { navController.navigate(Screen.SettingModels) },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
             }
 
             LazyColumn(
@@ -286,6 +314,9 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
 
         AddProviderFlow(
             visible = showAddSheet,
+            presets = presets,
+            startWith = startWith,
+            onStartWithHandled = { startWith = null },
             onDismissRequest = { showAddSheet = false },
             onAdd = { provider ->
                 showAddSheet = false
@@ -621,26 +652,152 @@ private fun AddProviderButton(onClick: () -> Unit) {
     }
 }
 
-// Шит с типами и диалог конфигурации держим отдельно от кнопки в тулбаре: тот же поток
-// открывается из пустого состояния на странице, иначе пришлось бы держать две копии.
+// Готовый провайдер в шите добавления: тап по строке подставляет тип, адрес и стартовую модель —
+// человеку остаётся вставить ключ. Подпись — хост, куда уйдёт ключ (адрес не переводится).
+private class QuickAddProvider(
+    val title: String,
+    val subtitle: String?,
+    val build: () -> ProviderSetting,
+)
+
+// Стартовые модели — одна на провайдера, чтобы после сохранения ключа он сразу отвечал.
+// Точность здесь не нужна: модель меняется в разделе «Модели» одной строкой.
+private const val QUICK_ADD_OPENAI_MODEL = "gpt-5.4"
+private const val QUICK_ADD_OPENAI_MODEL_NAME = "GPT-5.4"
+private const val QUICK_ADD_GEMINI_MODEL = "gemini-3.5-flash"
+private const val QUICK_ADD_GEMINI_MODEL_NAME = "Gemini 3.5 Flash"
+private const val QUICK_ADD_CLAUDE_MODEL = "claude-sonnet-5"
+private const val QUICK_ADD_CLAUDE_MODEL_NAME = "Claude Sonnet 5"
+private const val QUICK_ADD_GROK_MODEL = "grok-4.5"
+private const val QUICK_ADD_DEEPSEEK_MODEL = "deepseek-v4-flash"
+private const val QUICK_ADD_OPENROUTER_MODEL = "openrouter/auto"
+
+private fun quickAddModel(modelId: String, displayName: String): Model =
+    Model(modelId = modelId, displayName = displayName)
+
+@Composable
+private fun rememberQuickAddProviders(): List<QuickAddProvider> {
+    val subscription = stringResource(R.string.setting_provider_page_type_subscription, "ChatGPT")
+    return remember(subscription) {
+        listOf(
+            QuickAddProvider(
+                title = "OpenAI",
+                subtitle = "api.openai.com",
+                build = {
+                    ProviderSetting.OpenAI(
+                        // Ключа ещё нет — включится сам после сохранения ключа
+                        enabled = false,
+                        models = listOf(quickAddModel(QUICK_ADD_OPENAI_MODEL, QUICK_ADD_OPENAI_MODEL_NAME)),
+                    )
+                },
+            ),
+            QuickAddProvider(
+                title = "Gemini",
+                subtitle = "generativelanguage.googleapis.com",
+                build = {
+                    ProviderSetting.Google(
+                        enabled = false,
+                        name = "Gemini",
+                        models = listOf(quickAddModel(QUICK_ADD_GEMINI_MODEL, QUICK_ADD_GEMINI_MODEL_NAME)),
+                    )
+                },
+            ),
+            QuickAddProvider(
+                title = "Claude",
+                subtitle = "api.anthropic.com",
+                build = {
+                    ProviderSetting.Claude(
+                        enabled = false,
+                        models = listOf(quickAddModel(QUICK_ADD_CLAUDE_MODEL, QUICK_ADD_CLAUDE_MODEL_NAME)),
+                    )
+                },
+            ),
+            QuickAddProvider(
+                title = "Grok",
+                subtitle = "api.x.ai",
+                build = {
+                    ProviderSetting.OpenAI(
+                        enabled = false,
+                        name = "Grok",
+                        baseUrl = "https://api.x.ai/v1",
+                        models = listOf(quickAddModel(QUICK_ADD_GROK_MODEL, "Grok 4.5")),
+                    )
+                },
+            ),
+            QuickAddProvider(
+                title = "DeepSeek",
+                subtitle = "api.deepseek.com",
+                build = {
+                    ProviderSetting.OpenAI(
+                        enabled = false,
+                        name = "DeepSeek",
+                        baseUrl = "https://api.deepseek.com/v1",
+                        // Баланс DeepSeek читается тем же ключом — покажем его прямо на странице провайдера
+                        quotaQuery = QuotaQuery(
+                            enabled = true,
+                            url = "{{baseUrl}}/user/balance",
+                            resultPath = "balance_infos[0].total_balance",
+                        ),
+                        models = listOf(quickAddModel(QUICK_ADD_DEEPSEEK_MODEL, "DeepSeek V4 Flash")),
+                    )
+                },
+            ),
+            QuickAddProvider(
+                title = "OpenRouter",
+                subtitle = "openrouter.ai",
+                build = {
+                    ProviderSetting.OpenAI(
+                        enabled = false,
+                        name = "OpenRouter",
+                        baseUrl = "https://openrouter.ai/api/v1",
+                        quotaQuery = QuotaQuery(
+                            enabled = true,
+                            url = "{{baseUrl}}/credits",
+                            resultPath = "data.total_credits - data.total_usage",
+                        ),
+                        models = listOf(quickAddModel(QUICK_ADD_OPENROUTER_MODEL, "OpenRouter Auto")),
+                    )
+                },
+            ),
+            // Подписка вместо ключа: тап открывает тот же шит, но с кнопкой входа в аккаунт
+            QuickAddProvider(
+                title = "ChatGPT",
+                subtitle = subscription,
+                build = { ProviderSetting.ChatGPT(name = "ChatGPT") },
+            ),
+        )
+    }
+}
+
+// Шит с готовыми провайдерами и диалог конфигурации держим отдельно от кнопки в тулбаре: тот же
+// поток открывается из пустого состояния на странице, иначе пришлось бы держать две копии.
 @Composable
 private fun AddProviderFlow(
     visible: Boolean,
+    presets: List<QuickAddProvider>,
+    startWith: ProviderSetting?,
+    onStartWithHandled: () -> Unit,
     onDismissRequest: () -> Unit,
     onAdd: (ProviderSetting) -> Unit,
 ) {
-    // 先选类型：账号型（ChatGPT/Grok）的配置页要凭据，和 API key 型分开；选完再在对话框里填细节
     val dialogState = useEditState<ProviderSetting> {
         onAdd(it.copyProvider(name = it.name.trim()))
     }
-    val templates = remember {
-        listOf(
-            ProviderSetting.OpenAI(),
-            ProviderSetting.Google(),
-            ProviderSetting.Claude(),
-            ProviderSetting.ChatGPT(),
-            ProviderSetting.Grok(),
-        )
+    // Курсор сразу в поле ключа: после выбора готового провайдера это единственное, что осталось
+    var focusKey by remember { mutableStateOf(false) }
+    val keyFocusRequester = remember { FocusRequester() }
+
+    fun openConfig(provider: ProviderSetting) {
+        // У аккаунтных провайдеров поля ключа нет — там кнопка входа
+        focusKey = provider is ProviderSetting.ApiKey
+        dialogState.open(provider)
+    }
+
+    // Кнопка «Начнём с OpenAI» снаружи: список провайдеров пропускаем, сразу форма
+    LaunchedEffect(startWith) {
+        val preset = startWith ?: return@LaunchedEffect
+        openConfig(preset)
+        onStartWithHandled()
     }
 
     if (visible) {
@@ -665,49 +822,39 @@ private fun AddProviderFlow(
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
+                Text(
+                    text = stringResource(R.string.setting_provider_page_quick_add_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                    templates.fastForEachIndexed { index, template ->
-                        val rowShape = cardGroupItemShape(index, templates.size, LocalListItemStyle.current)
-                        val rowColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                        val policy = rememberPanelPolicy()
-                        Surface(
+                    presets.fastForEachIndexed { index, preset ->
+                        QuickAddProviderRow(
+                            title = preset.title,
+                            subtitle = preset.subtitle,
+                            icon = null,
+                            shape = cardGroupItemShape(index, presets.size, LocalListItemStyle.current),
                             onClick = {
                                 onDismissRequest()
-                                dialogState.open(template.copyProvider(Uuid.random()))
+                                openConfig(preset.build())
                             },
-                            shape = rowShape,
-                            modifier = Modifier.glassSurfaceFor(
-                                target = GlassTarget.CARD,
-                                shape = rowShape,
-                                policy = policy,
-                                containerColor = rowColor,
-                                // 行之间本来就有 2dp 缝，每行都画一整圈亮边会变成一叠横线
-                                edges = false,
-                            ),
-                            color = policy.containerColorFor(GlassTarget.CARD, rowColor),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                val typeName = template.typeName()
-                                AutoAIIcon(
-                                    name = typeName,
-                                    modifier = Modifier.size(40.dp)
-                                )
-                                Text(
-                                    text = typeName,
-                                    style = MaterialTheme.typography.titleMediumEmphasized,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Icon(HugeIcons.ArrowRight01, contentDescription = null)
-                            }
-                        }
+                        )
                     }
                 }
+                // Ручная настройка всегда внизу отдельной строкой: свой адрес, локальная модель,
+                // Vertex, Service Account — всё, чего нет в готовом списке
+                Spacer(Modifier.height(8.dp))
+                QuickAddProviderRow(
+                    title = stringResource(R.string.setting_provider_page_add_other),
+                    subtitle = null,
+                    icon = HugeIcons.Wrench01,
+                    shape = cardGroupItemShape(0, 1, LocalListItemStyle.current),
+                    onClick = {
+                        onDismissRequest()
+                        openConfig(ProviderSetting.OpenAI())
+                    },
+                )
             }
         }
     }
@@ -727,10 +874,11 @@ private fun AddProviderFlow(
                 },
                 onDismiss = { dialogState.dismiss() },
             ) { value, onValueChange, modifier ->
-                // 新建时还没落盘，允许在配置里直接切换提供商类型
+                // Новый провайдер ещё не сохранён, поэтому тип можно поменять прямо здесь
                 ProviderConfigure(
                     provider = value,
                     allowTypeSwitch = true,
+                    keyFocusRequester = if (focusKey) keyFocusRequester else null,
                     onEdit = onValueChange,
                     modifier = modifier.verticalScroll(rememberScrollState()),
                 )
@@ -739,25 +887,74 @@ private fun AddProviderFlow(
     }
 }
 
-// 类型的显示名，和用户可改的 ProviderSetting.name 分开
+// Строка готового провайдера: иконка бренда, название, хост — и стрелка «дальше»
 @Composable
-private fun ProviderSetting.typeName(): String = when (this) {
-    is ProviderSetting.OpenAI -> "OpenAI"
-    is ProviderSetting.Google -> "Google"
-    is ProviderSetting.Claude -> "Claude"
-    is ProviderSetting.ChatGPT -> stringResource(R.string.setting_provider_page_type_subscription, "ChatGPT")
-    is ProviderSetting.Grok -> stringResource(R.string.setting_provider_page_type_subscription, "Grok")
-    is ProviderSetting.AICore -> "AICore"
-    is ProviderSetting.LiteRtLocal -> "LiteRT"
-    is ProviderSetting.LlamaCppLocal -> "llama.cpp"
-    is ProviderSetting.Codex -> "Codex"
-    is ProviderSetting.GeminiOAuth -> "Gemini (OAuth)"
+private fun QuickAddProviderRow(
+    title: String,
+    subtitle: String?,
+    icon: ImageVector?,
+    shape: Shape,
+    onClick: () -> Unit,
+) {
+    val rowColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val policy = rememberPanelPolicy()
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        modifier = Modifier.glassSurfaceFor(
+            target = GlassTarget.CARD,
+            shape = shape,
+            policy = policy,
+            containerColor = rowColor,
+            // 行之间本来就有 2dp 缝，每行都画一整圈亮边会变成一叠横线
+            edges = false,
+        ),
+        color = policy.containerColorFor(GlassTarget.CARD, rowColor),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(32.dp),
+                )
+            } else {
+                AutoAIIcon(name = title, modifier = Modifier.size(40.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (subtitle != null) {
+                    ProvideTextStyle(MaterialTheme.typography.labelSmall) {
+                        CompositionLocalProvider(
+                            LocalContentColor provides LocalContentColor.current.copy(alpha = 0.7f)
+                        ) {
+                            Text(text = subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            Icon(HugeIcons.ArrowRight01, contentDescription = null)
+        }
+    }
 }
 
 // Ни одного включённого провайдера: раньше список просто начинался с карточек «Отключено»
-// и было непонятно, что вообще нужно сделать. Теперь сверху прямое указание и кнопка.
+// и было непонятно, что вообще нужно сделать. Теперь Рикка говорит, что делать, и предлагает
+// самый короткий путь — OpenAI в один тап (остальные провайдеры рядом, второй кнопкой).
 @Composable
 private fun ProviderEmptyState(
+    onStartWithOpenAI: () -> Unit,
     onAddProvider: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -769,24 +966,49 @@ private fun ProviderEmptyState(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(R.string.setting_provider_page_empty_title),
-                style = MaterialTheme.typography.titleMediumEmphasized,
-            )
-            Text(
-                text = stringResource(R.string.setting_provider_page_empty_desc),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Button(onClick = onAddProvider) {
-                Icon(
-                    imageVector = HugeIcons.Add01,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.setting_provider_page_add_provider))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(modifier = Modifier.size(72.dp)) {
+                    MascotGlow(modifier = Modifier.fillMaxSize())
+                    RikkaMascot(state = MascotState.Thinking, modifier = Modifier.fillMaxSize())
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.setting_provider_page_empty_title),
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                    )
+                    Text(
+                        // Реплика та же, что Рикка говорит на своём шаге мастера: одно состояние —
+                        // одна фраза, где бы человек её ни увидел
+                        text = stringResource(R.string.onboarding_bubble_providers_none),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(onClick = onStartWithOpenAI) {
+                    Icon(
+                        imageVector = HugeIcons.Add01,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    // Та же кнопка, что на шаге мастера: одинаковый текст для одинакового действия
+                    Text(stringResource(R.string.onboarding_providers_start_openai))
+                }
+                TextButton(onClick = onAddProvider) {
+                    Text(stringResource(R.string.setting_provider_page_add_provider))
+                }
             }
         }
     }

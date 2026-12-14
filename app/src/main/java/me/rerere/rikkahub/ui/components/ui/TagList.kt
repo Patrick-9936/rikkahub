@@ -17,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -172,7 +171,7 @@ fun TagsInput(
                 }
             }
         }, confirmButton = {
-            TextButton(
+            GlassTextButton(
                 onClick = {
                     if (tagName.isNotBlank()) {
                         val trimmedName = tagName.trim()
@@ -196,7 +195,7 @@ fun TagsInput(
                 Text(stringResource(R.string.confirm))
             }
         }, dismissButton = {
-            TextButton(
+            GlassTextButton(
                 onClick = {
                     showAddDialog = false
                     tagName = ""

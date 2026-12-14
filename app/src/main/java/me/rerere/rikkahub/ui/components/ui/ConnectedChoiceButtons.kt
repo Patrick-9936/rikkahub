@@ -104,8 +104,9 @@ private fun <T> ConnectedButtons(
 ) {
     // 分段按钮是设置页里改得最频繁的控件，拨一下要有一下
     val haptics = rememberAppearanceHaptics()
-    // 属于 BUTTON：SURFACES 及以上才上玻璃。形状直接取 M3 解析好的那个，
-    // 保证玻璃的圆角和按钮本身完全重合；玻璃关着时这里原样返回，一点不变
+    // 属于 CONTROL：SURFACES 及以上才上玻璃，而且只做「底色 + 亮边」——按钮组在设置页
+    // 一屏能有十几颗，采样名额留给卡片。形状直接取 M3 解析好的那个，保证玻璃的圆角和按钮本身
+    // 完全重合；玻璃关着时这里原样返回，一点不变
     val policy = rememberGlassPolicy()
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -133,7 +134,7 @@ private fun <T> ConnectedButtons(
                     .heightIn(min = minHeight)
                     .semantics { this.role = role }
                     .glassSurfaceFor(
-                        target = GlassTarget.BUTTON,
+                        target = GlassTarget.CONTROL,
                         shape = shapes.shape,
                         policy = policy,
                         containerColor = containerColor,
@@ -141,7 +142,7 @@ private fun <T> ConnectedButtons(
                     ),
                 shapes = shapes,
                 colors = ToggleButtonDefaults.colors(
-                    containerColor = policy.containerColorFor(GlassTarget.BUTTON, containerColor),
+                    containerColor = policy.containerColorFor(GlassTarget.CONTROL, containerColor),
                 ),
                 // 6dp，不是 8dp：四个选项并排时左右各让出 2dp 就是 4dp 的正文字宽，
                 // 恰好是「Поверхности」放不下、必须缩到 11sp 再变省略号的那一档

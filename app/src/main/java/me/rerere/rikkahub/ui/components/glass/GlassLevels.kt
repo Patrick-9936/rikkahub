@@ -240,6 +240,18 @@ enum class GlassTarget {
     /** FAB、对话框按钮、分段按钮、工具栏按钮 */
     BUTTON,
 
+    /**
+     * Ручки управления: кнопки в списках/карточках, круглые иконочные кнопки, трек `Switch`,
+     * `FilterChip`, сегмент, строка меню.
+     *
+     * Отличие от [BUTTON] — не в толщине, а в **цене кадра**: кнопок и контролов на экране
+     * десятки, и каждая с настоящим сэмплированием — это десяток лишних проходов blur/refraction
+     * на кадр. Поэтому CONTROL **никогда** не сэмплирует: только тинт + кромка + specular.
+     * На 40dp кнопке излом фона всё равно не разглядеть, а счётчик квоты на них не тратится —
+     * значит он остаётся карточкам, где площадь в разы больше (см. GlassSurface.kt).
+     */
+    CONTROL,
+
     /** 滚动列表里的元素（消息气泡）：只有 FULL 才开，数量不可控 */
     LIST_ITEM,
 }
@@ -275,7 +287,7 @@ fun glassTargetLevel(scope: GlassScope, level: Int, target: GlassTarget): Int {
     val clamped = level.coerceIn(1, 3)
     return when (target) {
         GlassTarget.BAR, GlassTarget.PANEL -> clamped
-        GlassTarget.CARD, GlassTarget.BUTTON -> minOf(clamped, 2)
+        GlassTarget.CARD, GlassTarget.BUTTON, GlassTarget.CONTROL -> minOf(clamped, 2)
         GlassTarget.LIST_ITEM -> 1
     }
 }
@@ -291,6 +303,9 @@ fun glassTargetLevel(scope: GlassScope, level: Int, target: GlassTarget): Int {
  * которая ничего не знает о сцене. Апгрейд до настоящего сэмплирования делает
  * `glassSurfaceFor`: карточка и кнопка при наличии `SceneBackdrop.page` сэмплируют фон
  * страницы (см. `SceneBackdrop.kt`). Так чистая функция остаётся чистой, а её тесты не врут.
+ *
+ * [GlassTarget.CONTROL] остаётся TINT **навсегда** и здесь, и в `glassSurfaceFor`:
+ * `samplesPageSnapshot` для него false. Это не «пока не доделали» — это бюджет кадра.
  */
 fun glassTargetPaint(
     scope: GlassScope,
@@ -302,7 +317,8 @@ fun glassTargetPaint(
     return when (target) {
         GlassTarget.BAR -> if (backdropAvailable) GlassPaint.BACKDROP else GlassPaint.BLUR
         GlassTarget.PANEL -> if (backdropAvailable) GlassPaint.BACKDROP else GlassPaint.TINT
-        GlassTarget.CARD, GlassTarget.BUTTON, GlassTarget.LIST_ITEM -> GlassPaint.TINT
+        GlassTarget.CARD, GlassTarget.BUTTON, GlassTarget.LIST_ITEM, GlassTarget.CONTROL ->
+            GlassPaint.TINT
     }
 }
 
@@ -319,7 +335,7 @@ fun glassTargetTintAlpha(scope: GlassScope, level: Int, target: GlassTarget): Fl
         GlassTarget.BAR -> 0f
         GlassTarget.PANEL -> 0.06f
         GlassTarget.CARD -> 0.22f
-        GlassTarget.BUTTON -> 0.20f
+        GlassTarget.BUTTON, GlassTarget.CONTROL -> 0.20f
         GlassTarget.LIST_ITEM -> 0.34f
     }
     return (glassTintAlpha(effective) + bump).coerceIn(0f, 0.92f)

@@ -1,9 +1,12 @@
 package me.rerere.rikkahub.ui.pages.setting.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,7 +38,57 @@ import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.components.ui.AutoAIIcon
 import me.rerere.rikkahub.ui.components.ui.cardGroupItemShape
+import me.rerere.rikkahub.ui.pages.onboarding.MascotGlow
+import me.rerere.rikkahub.ui.pages.onboarding.MascotState
+import me.rerere.rikkahub.ui.pages.onboarding.RikkaMascot
 import me.rerere.rikkahub.ui.theme.LocalListItemStyle
+
+/**
+ * Подсказка от Рикки: маскот + одна фраза + одно действие.
+ *
+ * Стоит там, где человек упёрся в «дальше не работает, но непонятно почему» — например
+ * провайдер включён, а модель не выбрана. Показывать только когда есть что сказать: когда
+ * всё настроено, блок не рисуется вовсе и не мешает списку.
+ */
+@Composable
+internal fun ProviderMascotHint(
+    state: MascotState,
+    text: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(modifier = Modifier.size(72.dp)) {
+                MascotGlow(modifier = Modifier.fillMaxSize())
+                RikkaMascot(state = state, modifier = Modifier.fillMaxSize())
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(text = text, style = MaterialTheme.typography.bodyMedium)
+                if (actionLabel != null && onAction != null) {
+                    Button(
+                        onClick = onAction,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                    ) {
+                        Text(actionLabel)
+                    }
+                }
+            }
+        }
+    }
+}
 
 // 新建服务商时先选类型的面板
 @Composable

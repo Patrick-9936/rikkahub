@@ -1,7 +1,6 @@
 package me.rerere.rikkahub.ui.components.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,7 +48,8 @@ fun ItemActionMenu(
                 contentDescription = stringResource(R.string.more_options),
             )
         }
-        DropdownMenu(
+        // 菜单是独立 Popup 窗口：能做的只有玻璃质感，折射物理上不可得（见 GlassMenus.kt）
+        GlassDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {

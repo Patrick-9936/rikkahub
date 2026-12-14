@@ -29,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -184,7 +183,8 @@ private fun AppearanceSwitch(
     enabled: Boolean,
 ) {
     val haptics = rememberAppearanceHaptics()
-    Switch(
+    // 开关是 CONTROL：只换轨道的玻璃质感，点按逻辑、震动、语义都还是 M3 的
+    GlassSwitch(
         checked = checked,
         onCheckedChange = { value ->
             haptics.toggle()

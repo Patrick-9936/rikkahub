@@ -127,9 +127,14 @@ fun Modifier.glassChromeSource(scene: SceneBackdrop): Modifier =
  * а количество на экран не ограничено (десятки) — это десятки лишних проходов размытия
  * на кадр. Как только заливка пузырей уедет в шейдер (§4.2a спеки) и появится осмысленный
  * лимит на экран, здесь будет одна строка: `LIST_ITEM -> true`.
+ *
+ * CONTROL (кнопки, чипы, трек `Switch`) не входит по той же причине, что и LIST_ITEM,
+ * только сильнее: их на экране десятки, а площадь — 40dp. Им всегда [GlassPaint.TINT].
  */
 internal val GlassTarget.samplesPageSnapshot: Boolean
     get() = when (this) {
+        // Кнопки/контролы в контенте тоже стоят на фоне страницы, но их на экране десятки.
+        // Им даётся тинт, а не проход сэмплирования: см. GlassTarget.CONTROL.
         GlassTarget.CARD, GlassTarget.BUTTON -> true
-        GlassTarget.BAR, GlassTarget.PANEL, GlassTarget.LIST_ITEM -> false
+        GlassTarget.BAR, GlassTarget.PANEL, GlassTarget.LIST_ITEM, GlassTarget.CONTROL -> false
     }

@@ -3378,4 +3378,19 @@
   <string name="setting_provider_page_empty_title">Ни один провайдер не включён</string>
   <string name="setting_provider_page_empty_desc">Добавьте провайдера, чтобы начать общение</string>
   <string name="setting_provider_page_enabled_toast">Провайдер включён</string>
+  <!-- быстрый онбординг провайдеров и подсказки Рикки -->
+  <string name="setting_provider_page_quick_add_desc">Выберите провайдера — адрес и стартовая модель подставятся сами. Останется только вставить ключ.</string>
+  <string name="setting_provider_page_add_other">Другое — настроить вручную</string>
+  <string name="setting_provider_page_paste_from_clipboard">Вставить из буфера: %1$s</string>
+  <string name="setting_provider_page_error_invalid_key">Ключ не принят. Проверьте, что он скопирован целиком и что у аккаунта есть доступ к модели %1$s.</string>
+  <string name="setting_provider_page_error_invalid_key_noname">Ключ не принят. Проверьте, что он скопирован целиком и что у аккаунта есть доступ к модели.</string>
+  <string name="setting_provider_page_error_quota">Ключ рабочий, но на аккаунте кончилась квота (429). Пополните баланс или дождитесь сброса лимита.</string>
+  <string name="setting_provider_page_error_model_missing">Модель %1$s недоступна на этом аккаунте. Выберите другую в разделе «Модели».</string>
+  <string name="setting_provider_page_error_network">Не удалось достучаться до сервера. Проверьте соединение и адрес (Base URL).</string>
+  <string name="setting_provider_page_rikka_no_model">Провайдер есть, модель не выбрана. Показать модели?</string>
+  <string name="setting_provider_page_rikka_show_models">Показать модели</string>
+  <string name="setting_provider_page_wizard_next">Готово, дальше</string>
+  <string name="setting_provider_page_wizard_next_desc">Мастер настройки ждёт — продолжайте к проверке.</string>
+  <string name="onboarding_bubble_providers_none">Я пока не могу ответить — нужен провайдер. Начнём с OpenAI?</string>
+  <string name="onboarding_providers_start_openai">Начать с OpenAI</string>
 </resources>

@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.setting.components
 
+import android.content.Context
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,10 +40,12 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -75,6 +80,7 @@ import me.rerere.ai.provider.supportsQuota
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Cancel01
+import me.rerere.hugeicons.stroke.Copy01
 import me.rerere.hugeicons.stroke.DashboardSpeed02
 import me.rerere.hugeicons.stroke.Delete01
 import me.rerere.hugeicons.stroke.Edit01
@@ -115,6 +121,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlin.time.toJavaInstant
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.utils.toMessageTimeString
 import org.koin.androidx.compose.koinViewModel
@@ -126,6 +133,8 @@ fun ProviderConfigure(
     provider: ProviderSetting,
     modifier: Modifier = Modifier,
     allowTypeSwitch: Boolean = false,
+    // Курсор сразу в поле ключа: после выбора готового провайдера это единственное, что осталось
+    keyFocusRequester: FocusRequester? = null,
     onEdit: (provider: ProviderSetting) -> Unit
 ) {
     Column(
@@ -156,15 +165,15 @@ fun ProviderConfigure(
 
         when (provider) {
             is ProviderSetting.OpenAI -> {
-                ProviderConfigureOpenAI(provider, onEdit)
+                ProviderConfigureOpenAI(provider, onEdit, keyFocusRequester)
             }
 
             is ProviderSetting.Google -> {
-                ProviderConfigureGoogle(provider, onEdit)
+                ProviderConfigureGoogle(provider, onEdit, keyFocusRequester)
             }
 
             is ProviderSetting.Claude -> {
-                ProviderConfigureClaude(provider, onEdit)
+                ProviderConfigureClaude(provider, onEdit, keyFocusRequester)
             }
 
             is ProviderSetting.AICore -> {
@@ -347,14 +356,28 @@ private fun CardGroupScope.textFieldItem(
     monospace: Boolean = false,
     supportingText: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
+    // Поле можно сфокусировать снаружи — короткий путь «выбрал провайдера → вставил ключ»
+    focusRequester: FocusRequester? = null,
+    // Плашка над полем (например «Вставить из буфера»)
+    aboveField: (@Composable () -> Unit)? = null,
 ) = formItem(
     headlineContent = { Text(stringResource(label)) },
 ) {
     var visible by remember { mutableStateOf(false) }
+    if (focusRequester != null) {
+        LaunchedEffect(focusRequester) {
+            // Шит выезжает анимацией: запрос фокуса до первого кадра теряется
+            delay(180)
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+    aboveField?.invoke()
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
         enabled = enabled,
         isError = isError,
         minLines = minLines,
@@ -394,28 +417,155 @@ private fun CardGroupScope.nameItem(
     onValueChange = { onEdit(provider.copyProvider(name = it)) },
 )
 
+// Поле ключа — самая частая остановка при настройке. Кроме самого поля:
+// • плашка «Вставить из буфера», если в буфере уже лежит ключ (его только что скопировали);
+// • возможность сфокусировать поле снаружи, чтобы не искать его после выбора провайдера.
+@Composable
 private fun CardGroupScope.apiKeyItem(
     apiKey: String,
     onValueChange: (String) -> Unit,
-) = textFieldItem(
-    label = R.string.setting_provider_page_api_key,
-    value = apiKey,
-    onValueChange = { onValueChange(it.trim()) },
-    secret = true,
-    maxLines = 3,
-)
+    focusRequester: FocusRequester? = null,
+) {
+    val context = LocalContext.current
+    var clipboardKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { clipboardKey = readClipboardApiKey(context) }
+
+    // Поле уже заполнено — плашка только мешает: ключ, который в нём лежит, и есть этот ключ
+    val suggestion = clipboardKey?.takeIf { apiKey.isBlank() }
+    val aboveField: (@Composable () -> Unit)? = if (suggestion != null) {
+        {
+            PasteApiKeyBanner(
+                key = suggestion,
+                onPaste = {
+                    clipboardKey = null
+                    onValueChange(suggestion)
+                },
+            )
+        }
+    } else {
+        null
+    }
+    textFieldItem(
+        label = R.string.setting_provider_page_api_key,
+        value = apiKey,
+        onValueChange = { onValueChange(it.trim()) },
+        secret = true,
+        maxLines = 3,
+        focusRequester = focusRequester,
+        aboveField = aboveField,
+    )
+}
+
+@Composable
+private fun PasteApiKeyBanner(
+    key: String,
+    onPaste: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onPaste,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = HugeIcons.Copy01,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = stringResource(R.string.setting_provider_page_paste_from_clipboard, key.maskApiKey()),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+// Ключи разных вендоров: sk-…, AIza…, gsk_…, xai-…, hf_… Плюс запасной вариант —
+// длинный токен без пробелов, который вендор никак не пометил.
+private val API_KEY_PREFIXES = listOf("sk-", "sk_", "AIza", "gsk_", "xai-", "hf_", "or-", "r8_", "ak-")
+
+internal fun looksLikeApiKey(raw: String): Boolean {
+    val text = raw.trim()
+    if (text.isEmpty() || text.length > 512) return false
+    if (text.any { it.isWhitespace() } || text.contains('\n')) return false
+    val tokenChars = text.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' }
+    if (!tokenChars) return false
+    return (API_KEY_PREFIXES.any { text.startsWith(it) } && text.length >= 12) || text.length >= 24
+}
+
+// В плашке не нужен весь ключ: хватает узнаваемого начала и хвоста
+internal fun String.maskApiKey(): String =
+    if (length <= 12) "…" else "${take(6)}…${takeLast(4)}"
+
+private fun readClipboardApiKey(context: Context): String? = runCatching {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        ?: return null
+    val clip = clipboard.primaryClip ?: return null
+    if (clip.itemCount == 0) return null
+    val text = clip.getItemAt(0).coerceToText(context)?.toString()?.trim().orEmpty()
+    text.takeIf { looksLikeApiKey(it) }
+}.getOrNull()
+
+/**
+ * Что делать с ошибкой проверки соединения.
+ *
+ * Голый `401` человеку ничего не говорит: он видит код и не знает, ключ не тот, аккаунт пустой
+ * или модель не та. Возвращаем понятное действие; `null` — ошибка не опознана, показываем
+ * исходный текст как есть.
+ */
+@Composable
+internal fun providerErrorAdvice(message: String?, modelName: String?): String? {
+    val text = message?.lowercase() ?: return null
+    val model = modelName?.takeIf { it.isNotBlank() }
+    val keyRejected = listOf(
+        "401", "403", "unauthorized", "invalid api key", "invalid_api_key",
+        "api key not valid", "api_key_invalid", "permission_denied", "authentication",
+    ).any { text.contains(it) }
+    return when {
+        keyRejected -> if (model != null) {
+            stringResource(R.string.setting_provider_page_error_invalid_key, model)
+        } else {
+            stringResource(R.string.setting_provider_page_error_invalid_key_noname)
+        }
+
+        listOf("429", "quota", "rate limit", "insufficient balance").any { text.contains(it) } ->
+            stringResource(R.string.setting_provider_page_error_quota)
+
+        listOf("404", "not found", "not_found", "does not exist", "no such model").any { text.contains(it) } ->
+            model?.let { stringResource(R.string.setting_provider_page_error_model_missing, it) }
+
+        listOf(
+            "timeout", "timed out", "failed to connect", "unable to resolve host",
+            "unknownhost", "ssl", "unexpected end of stream",
+        ).any { text.contains(it) } -> stringResource(R.string.setting_provider_page_error_network)
+
+        else -> null
+    }
+}
+
 
 @Composable
 private fun ProviderConfigureOpenAI(
     provider: ProviderSetting.OpenAI,
-    onEdit: (provider: ProviderSetting) -> Unit
+    onEdit: (provider: ProviderSetting) -> Unit,
+    keyFocusRequester: FocusRequester? = null,
 ) {
     val toaster = LocalToaster.current
     val responseAPIWarning = stringResource(R.string.setting_provider_page_response_api_warning)
 
     CardGroup {
         nameItem(provider, onEdit)
-        apiKeyItem(provider.apiKey) { onEdit(provider.copy(apiKey = it)) }
+        apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester)
         textFieldItem(
             label = R.string.setting_provider_page_api_base_url,
             value = provider.baseUrl,
@@ -778,11 +928,12 @@ private fun AccountUsage(provider: ProviderSetting.Account) {
 @Composable
 private fun ProviderConfigureClaude(
     provider: ProviderSetting.Claude,
-    onEdit: (provider: ProviderSetting) -> Unit
+    onEdit: (provider: ProviderSetting) -> Unit,
+    keyFocusRequester: FocusRequester? = null,
 ) {
     CardGroup {
         nameItem(provider, onEdit)
-        apiKeyItem(provider.apiKey) { onEdit(provider.copy(apiKey = it)) }
+        apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester)
         textFieldItem(
             label = R.string.setting_provider_page_api_base_url,
             value = provider.baseUrl,
@@ -825,7 +976,8 @@ private fun ProviderConfigureClaude(
 @Composable
 private fun ProviderConfigureGoogle(
     provider: ProviderSetting.Google,
-    onEdit: (provider: ProviderSetting) -> Unit
+    onEdit: (provider: ProviderSetting) -> Unit,
+    keyFocusRequester: FocusRequester? = null,
 ) {
     val context = LocalContext.current
     val toaster = LocalToaster.current
@@ -859,7 +1011,7 @@ private fun ProviderConfigureGoogle(
     CardGroup {
         nameItem(provider, onEdit)
         if (!useServiceAccount) {
-            apiKeyItem(provider.apiKey) { onEdit(provider.copy(apiKey = it)) }
+            apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester)
         }
         if (!provider.vertexAI) {
             textFieldItem(

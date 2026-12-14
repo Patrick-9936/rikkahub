@@ -18,14 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -208,7 +206,7 @@ fun UIAvatar(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
+                    GlassButton(
                         onClick = {
                             showPickOption = false
                             imagePickerLauncher.launch("image/*")
@@ -217,7 +215,7 @@ fun UIAvatar(
                     ) {
                         Text(text = stringResource(id = R.string.avatar_pick_image))
                     }
-                    Button(
+                    GlassButton(
                         onClick = {
                             showPickOption = false
                             showEmojiPicker = true
@@ -226,7 +224,7 @@ fun UIAvatar(
                     ) {
                         Text(text = stringResource(id = R.string.avatar_pick_emoji))
                     }
-                    Button(
+                    GlassButton(
                         onClick = {
                             showPickOption = false
                             urlInput = ""
@@ -236,7 +234,7 @@ fun UIAvatar(
                     ) {
                         Text(text = stringResource(id = R.string.avatar_input_url))
                     }
-                    Button(
+                    GlassButton(
                         onClick = {
                             showPickOption = false
                             onUpdate?.invoke(Avatar.Dummy)
@@ -248,7 +246,7 @@ fun UIAvatar(
                 }
             },
             confirmButton = {
-                TextButton(
+                GlassTextButton(
                     onClick = {
                         showPickOption = false
                     }
@@ -297,7 +295,7 @@ fun UIAvatar(
                 )
             },
             confirmButton = {
-                TextButton(
+                GlassTextButton(
                     onClick = {
                         if (urlInput.isNotBlank()) {
                             onUpdate?.invoke(Avatar.Image(urlInput.trim()))
@@ -309,7 +307,7 @@ fun UIAvatar(
                 }
             },
             dismissButton = {
-                TextButton(
+                GlassTextButton(
                     onClick = {
                         showUrlInput = false
                     }
@@ -383,7 +381,7 @@ private fun PreviewUIAvatar() {
             loading = loading,
         )
 
-        Button(
+        GlassButton(
             onClick = {
                 loading = !loading
             }

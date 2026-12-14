@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -31,6 +30,7 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.AlertCircle
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.theme.scaledCornerShape
+import me.rerere.rikkahub.ui.components.ui.GlassButton
 import me.rerere.rikkahub.ui.components.ui.GlassOutlinedButton
 
 /**
@@ -129,7 +129,7 @@ internal fun PermissionRationaleDialog(
                             Text(stringResource(R.string.cancel))
                         }
 
-                        Button(
+                        GlassButton(
                             onClick = onProceed, // 这里会跳转到设置
                             modifier = Modifier.weight(1f)
                         ) {
@@ -150,7 +150,7 @@ internal fun PermissionRationaleDialog(
                             Text(stringResource(R.string.cancel))
                         }
 
-                        Button(
+                        GlassButton(
                             onClick = onProceed,
                             modifier = Modifier.weight(1f)
                         ) {

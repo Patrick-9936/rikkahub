@@ -98,6 +98,7 @@ import me.rerere.ai.ui.UIMessage
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.ArrowDown01
+import me.rerere.hugeicons.stroke.ArrowRight01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Connect
 import me.rerere.hugeicons.stroke.Delete01
@@ -109,7 +110,9 @@ import me.rerere.hugeicons.stroke.Share01
 import me.rerere.hugeicons.stroke.Tick01
 import me.rerere.hugeicons.stroke.Tools
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.ai.account.preserveCredential
+import me.rerere.rikkahub.data.datastore.OnboardingStore
 import me.rerere.rikkahub.ui.components.ai.ExtensionEmptyState
 import me.rerere.rikkahub.ui.components.ai.ModelAbilityTag
 import me.rerere.rikkahub.ui.components.ai.ModelModalityTag
@@ -139,6 +142,7 @@ import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.hooks.useEditState
 import me.rerere.rikkahub.ui.pages.assistant.detail.CustomBodies
 import me.rerere.rikkahub.ui.pages.assistant.detail.CustomHeaders
+import me.rerere.rikkahub.ui.pages.onboarding.OnboardingStep
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.CodexProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.GeminiProviderConfigure
@@ -189,6 +193,22 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
     val pager = rememberPagerState { ProviderDetailTab.entries.size }
     val toaster = LocalToaster.current
     val context = LocalContext.current
+
+    // Мастер первого запуска мог увести человека сюда со своего шага «Провайдеры». Пока он не
+    // пройден, отсюда должен быть явный выход «Готово, дальше»; в обычном визите в настройки
+    // мастера нет, и кнопки нет тоже — ничего не добавляем тем, кому она не нужна.
+    val onboardingStore = koinInject<OnboardingStore>()
+    val onboarding by onboardingStore.state.collectAsStateWithLifecycle()
+    val onWizardContinue: (() -> Unit)? = if (onboarding?.shouldAutoShow == true) {
+        {
+            // Следующий шаг мастера — «Проверка». Возвращаемся на чат: мастер висит слоем поверх
+            // дерева и появится сам, уже на нужном шаге.
+            onboardingStore.updateStep(OnboardingStep.Check.index)
+            navController.clearAndNavigate(Screen.Chat(Uuid.random().toString()))
+        }
+    } else {
+        null
+    }
 
     val onEdit = { newProvider: ProviderSetting ->
         vm.updateSettings { latest ->
@@ -288,7 +308,8 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
                             },
                             onDelete = {
                                 onDelete()
-                            }
+                            },
+                            onWizardContinue = onWizardContinue,
                         )
                     }
 
@@ -315,7 +336,8 @@ fun SettingProviderDetailPage(id: Uuid, vm: SettingVM = koinViewModel()) {
 private fun SettingProviderConfigPage(
     provider: ProviderSetting,
     onEdit: (ProviderSetting) -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onWizardContinue: (() -> Unit)? = null,
 ) {
     if (provider is ProviderSetting.Codex) {
         CodexProviderConfigure(
@@ -361,6 +383,19 @@ private fun SettingProviderConfigPage(
                 .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 128.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // Мастер ждёт: сначала короткий выход, потом собственно форма
+            if (onWizardContinue != null) {
+                WizardContinueCard(
+                    onClick = {
+                        // Сохраняем то, что уже набрано, и только потом уходим: иначе введённый
+                        // ключ потеряется вместе с экраном
+                        val providerToSave: ProviderSetting = internalProvider
+                        onEdit(providerToSave.copyProvider(name = providerToSave.name.trim()))
+                        onWizardContinue()
+                    }
+                )
+            }
+
             ProviderConfigure(
                 provider = internalProvider,
                 onEdit = {
@@ -485,6 +520,43 @@ private fun SettingProviderConfigPage(
                 }
             }
         )
+    }
+}
+
+// Заметный выход из настройки провайдера обратно в мастер первого запуска. Единственная кнопка
+// на странице, которая не сохраняет молча, а ведёт дальше по сценарию.
+@Composable
+private fun WizardContinueCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.setting_provider_page_wizard_next),
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                )
+                Text(
+                    text = stringResource(R.string.setting_provider_page_wizard_next_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Icon(HugeIcons.ArrowRight01, contentDescription = null)
+        }
     }
 }
 
