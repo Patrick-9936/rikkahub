@@ -17,9 +17,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import me.rerere.rikkahub.data.datastore.DisplaySetting
-import me.rerere.rikkahub.ui.components.glass.GlassTarget
 import me.rerere.rikkahub.ui.components.glass.glassDropShadow
-import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
+import me.rerere.rikkahub.ui.design.LocalDesign
+import me.rerere.rikkahub.ui.design.SurfaceKind
+import me.rerere.rikkahub.ui.design.SurfaceSpec
+import me.rerere.rikkahub.ui.design.designSurfaceColor
 import me.rerere.rikkahub.ui.theme.LocalLiquidGlassBackdrop
 
 // 顶部栏按钮的浮动胶囊容器，背景效果与底部输入框保持一致；
@@ -33,8 +35,15 @@ fun ChatTopBarCapsule(
     content: @Composable RowScope.() -> Unit,
 ) {
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    // 胶囊属于 BAR：scope 只开卡片时它不该有玻璃，scope = OFF 时连投影都要消失
-    val glassLevel = rememberGlassPolicy().levelFor(GlassTarget.BAR)
+    // 胶囊属于 BAR：scope 只开卡片时它不该有材料，scope = OFF 时连投影都要消失。
+    // 模糊会自己铺一层底，所以底色的判断也交给同一个 spec。
+    val spec = SurfaceSpec(
+        kind = SurfaceKind.BAR,
+        shape = CircleShape,
+        containerColor = containerColor,
+        backgroundPaintedByLayer = displaySetting.enableBlurEffect,
+    )
+    val glassLevel = LocalDesign.current.surfaces.levelFor(spec)
     val backgroundAlpha by animateFloatAsState(
         targetValue = if (showBackground) 1f else 0f,
         // 顶栏胶囊的淡入淡出也在动画方案里：0% 时瞬时出现
@@ -63,11 +72,7 @@ fun ChatTopBarCapsule(
                 } else {
                     BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 },
-                color = glassContainerColor(
-                    displaySetting = displaySetting,
-                    containerColor = containerColor,
-                    glassBackdrop = LocalLiquidGlassBackdrop.current,
-                ),
+                color = designSurfaceColor(spec),
                 content = {},
             )
         }

@@ -73,6 +73,11 @@ val dataSourceModule = module {
         SettingsStore(context = get(), scope = get())
     }
 
+    // Флаг проходимости мастера «Помощник Рикка» — отдельный файл, отдельный стор
+    single {
+        me.rerere.rikkahub.data.datastore.OnboardingStore(context = get(), scope = get<AppScope>())
+    }
+
     single {
         val context: Context = get()
         AppDatabaseFactory.create(context)

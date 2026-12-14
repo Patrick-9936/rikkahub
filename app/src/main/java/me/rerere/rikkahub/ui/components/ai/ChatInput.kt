@@ -107,9 +107,7 @@ import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionContext
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionItem
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionList
 import me.rerere.rikkahub.ui.components.ai.completion.ChatCompletionProvider
-import me.rerere.rikkahub.ui.components.glass.GlassTarget
 import me.rerere.rikkahub.ui.components.glass.glassDropShadow
-import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
 import me.rerere.rikkahub.ui.components.ui.KeepScreenOn
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionManager
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionRecordAudio
@@ -117,6 +115,10 @@ import me.rerere.rikkahub.ui.components.ui.permission.rememberPermissionState
 import me.rerere.rikkahub.ui.context.LocalASRState
 import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.rikkahub.ui.design.LocalDesign
+import me.rerere.rikkahub.ui.design.SurfaceKind
+import me.rerere.rikkahub.ui.design.SurfaceSpec
+import me.rerere.rikkahub.ui.design.designSurfaceColor
 import me.rerere.rikkahub.ui.hooks.ChatInputState
 import me.rerere.rikkahub.ui.modifier.HapticKind
 import me.rerere.rikkahub.ui.modifier.springyPress
@@ -158,9 +160,6 @@ fun ChatInput(
 ) {
     val toaster = LocalToaster.current
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    // 面板属于 BAR：等级从策略里拿。直接读滑块的话，`GlassScope.OFF` 下遮罩会留一条半透明的边——
-    // 玻璃明明关了，输入区却不是改动前的样子。
-    val glassLevel = rememberGlassPolicy().levelFor(GlassTarget.BAR)
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -172,6 +171,16 @@ fun ChatInput(
         bottomEnd = themeShape.bottomEnd,
         bottomStart = themeShape.bottomStart,
     )
+    // 面板属于 BAR。等级从渲染器里拿而不是直接读滑块：`GlassScope.OFF` 下遮罩会留一条
+    // 半透明的边——材料明明关了，输入区却不是改动前的样子。底色的「模糊会自己铺一层」也交给
+    // 同一个 spec，免得底色和效果层各判一次。
+    val spec = SurfaceSpec(
+        kind = SurfaceKind.BAR,
+        shape = containerShape,
+        containerColor = containerColor,
+        backgroundPaintedByLayer = settings.displaySetting.enableBlurEffect,
+    )
+    val glassLevel = LocalDesign.current.surfaces.levelFor(spec)
     val modelListState = rememberModelListState(
         modelId = chatModel?.id,
         providers = settings.providers,
@@ -276,11 +285,7 @@ fun ChatInput(
                 } else {
                     BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 },
-                color = glassContainerColor(
-                    displaySetting = settings.displaySetting,
-                    containerColor = containerColor,
-                    glassBackdrop = LocalLiquidGlassBackdrop.current,
-                ),
+                color = designSurfaceColor(spec),
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

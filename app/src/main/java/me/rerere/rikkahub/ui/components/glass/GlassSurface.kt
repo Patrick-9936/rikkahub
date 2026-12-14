@@ -50,6 +50,9 @@ fun Modifier.glassSurfaceFor(
         tintAlpha = policy.tintAlphaFor(target),
         paint = paint,
         edges = edges,
+        // 弹窗/对话框拿不到快照，但面积大、数量少：值得给它们一遍「只打光」的着色器。
+        // 卡片/按钮/气泡不走这条（见 GlassLitEffect.kt 开头）
+        litOptics = target == GlassTarget.PANEL,
     )
 }
 

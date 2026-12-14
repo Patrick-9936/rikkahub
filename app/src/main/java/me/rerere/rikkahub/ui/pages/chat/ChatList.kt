@@ -251,7 +251,6 @@ private fun ChatListNormal(
     val scope = rememberCoroutineScope()
     val loadingState by rememberUpdatedState(loading)
     var isRecentScroll by remember { mutableStateOf(false) }
-    val conversationUpdated by rememberUpdatedState(conversation)
     val density = LocalDensity.current
     val activity = LocalContext.current as? me.rerere.rikkahub.RouteActivity
 
@@ -315,7 +314,15 @@ private fun ChatListNormal(
     val displayGroups = remember(conversation.messageNodes) {
         conversation.messageNodes.groupAutomaticCompactionMessages()
     }
+    // Индекс последней группы нужен эффекту автоскролла: он вызывается на каждое изменение
+    // layoutInfo (то есть на каждый кадр скролла и на каждый чанк стрима). Раньше там
+    // заново гонялся groupAutomaticCompactionMessages() по всему списку — полный проход с
+    // аллокацией групп на каждый вызов, хотя выше уже лежит готовый результат.
+    val lastGroupIndex by rememberUpdatedState(displayGroups.lastIndex)
     val lastMessageNodeId = conversation.messageNodes.lastOrNull()?.id
+    // id всех узлов — константа для текущего списка: раньше map{it.id} строился прямо в
+    // аргументах на каждую рекомпозицию страницы (а она идёт на каждый чанк ответа)
+    val allNodeIds = remember(conversation.messageNodes) { conversation.messageNodes.map { it.id } }
 
     Box(
         modifier = Modifier
@@ -327,10 +334,7 @@ private fun ChatListNormal(
                 snapshotFlow { state.layoutInfo.visibleItemsInfo }.collect { visibleItemsInfo ->
                     if (!state.isScrollInProgress && loadingState && scrollAnchor.nodeId == null) {
                         if (visibleItemsInfo.isAtBottom()) {
-                            val latestGroupIndex = conversationUpdated.messageNodes
-                                .groupAutomaticCompactionMessages()
-                                .lastIndex
-                            state.requestScrollToItem(latestGroupIndex + 10)
+                            state.requestScrollToItem(lastGroupIndex + 10)
                         }
                     }
                 }
@@ -487,7 +491,7 @@ private fun ChatListNormal(
             // 完成选择
             ChatSelectionToolbar(
                 state = selectionState,
-                allIds = conversation.messageNodes.map { it.id },
+                allIds = allNodeIds,
                 onConfirm = {
                     selectionState.selecting = false
                     if (conversation.messageNodes.any { it.id in selectedItems }) {
@@ -500,16 +504,23 @@ private fun ChatListNormal(
             )
 
             // 导出对话框
-            ChatExportSheet(
-                visible = showExportSheet,
-                onDismissRequest = {
-                    showExportSheet = false
-                    selectedItems.clear()
-                },
-                conversation = conversation,
-                selectedMessages = conversation.messageNodes.filter { it.id in selectedItems }
-                    .map { it.currentMessage }
-            )
+            // `visible=false` внутри сам ничего не рисует, поэтому не составляем его вовсе:
+            // раньше выборка `filter { it.id in selectedItems }` (O(n²) по contains) считалась
+            // на каждую рекомпозицию списка — то есть на каждый чанк стрима, даже при закрытом листе.
+            if (showExportSheet) {
+                val selectedSet = selectedItems.toSet()
+                ChatExportSheet(
+                    visible = true,
+                    onDismissRequest = {
+                        showExportSheet = false
+                        selectedItems.clear()
+                    },
+                    conversation = conversation,
+                    selectedMessages = conversation.messageNodes
+                        .filter { it.id in selectedSet }
+                        .map { it.currentMessage },
+                )
+            }
 
             val captureProgress = LocalScrollCaptureInProgress.current
 

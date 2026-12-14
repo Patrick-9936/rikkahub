@@ -41,7 +41,8 @@ private const val PlainBlurRadiusDp = 12
  * - 条件不满足时**不能什么都不做**：旧系统上同样要能看出玻璃开了。那里退回 haze 模糊 +
  *   [glassSurfaceOverlay]（底色 + 亮边 + 顶部亮带 + 色散彩边 + 内阴影），
  *   和 API 33+ 的观感差在「没有折射」，而不是「什么都没有」；
- * - 开启后容器本身保持透明，底色由效果自己铺（见 [glassContainerColor]）。
+ * - 开启后容器本身保持透明，底色由效果自己铺（`designSurfaceColor(spec)` 里的
+ *   `backgroundPaintedByLayer`，见 `ui/design/SurfaceRenderer.kt`）。
  */
 @Composable
 internal fun Modifier.chatInputHaze(
@@ -114,30 +115,6 @@ internal fun Modifier.chatInputHaze(
         tintColor = containerColor,
         tintAlpha = policy.tintAlphaFor(target),
     )
-}
-
-/**
- * 容器该用的底色。
- *
- * 判断条件和 [chatInputHaze] 保持一致，否则会出现「底色透明了但效果没开」的隐形容器。
- * 玻璃开着时底色一律透明：tint 由玻璃层自己铺在模糊结果之上，
- * 交给 Surface 再盖一层会在模糊上面糊一块实色，把效果压没。
- */
-@Composable
-internal fun glassContainerColor(
-    displaySetting: DisplaySetting,
-    containerColor: Color,
-    glassBackdrop: LayerBackdrop? = null,
-    target: GlassTarget = GlassTarget.BAR,
-): Color {
-    val policy = rememberGlassPolicy()
-    return when {
-        // 玻璃自己的 tint 在效果层里铺，这里必须透明
-        policy.isActiveFor(target) -> Color.Transparent
-        // haze 的两条分支自己铺底（玻璃样式自带 tint，模糊直接透出取样），保持原来的透明
-        displaySetting.enableBlurEffect -> Color.Transparent
-        else -> containerColor
-    }
 }
 
 // Haze 按系统夜间模式选玻璃的明暗预设，应用内单独设置主题时会选错（深色主题下被提亮发白），

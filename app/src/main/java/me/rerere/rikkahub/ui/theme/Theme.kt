@@ -30,8 +30,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import kotlinx.serialization.Serializable
+import me.rerere.rikkahub.ui.components.glass.GlassLayerBudget
 import me.rerere.rikkahub.ui.components.glass.LocalGlassLayerBudget
-import me.rerere.rikkahub.ui.components.glass.rememberGlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.glassSamplingLayerBudget
+import me.rerere.rikkahub.ui.design.DesignTokens
+import me.rerere.rikkahub.ui.design.LocalDesign
 import me.rerere.rikkahub.ui.hooks.rememberAmoledDarkMode
 import me.rerere.rikkahub.ui.hooks.rememberCurrentColorMode
 import me.rerere.rikkahub.ui.hooks.rememberUserSettingsState
@@ -75,10 +78,12 @@ fun RikkahubTheme(
     val baseColorScheme = when {
         settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
-            if (darkTheme) {
-                dynamicDarkColorScheme(context)
-            } else {
-                dynamicLightColorScheme(context)
+            // dynamic*ColorScheme() собирает новую таблицу цветов (десятки Color + пары
+            // container/content) на каждый вызов, а baseColorScheme — ключ remember ниже.
+            // Без этого кэша любая правка настроек (в том числе каждый тик слайдера) давала
+            // новую ColorScheme, обнуляла remember вокруг withContrast и перерисовывала всё дерево.
+            remember(context, darkTheme) {
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             }
         }
 
@@ -162,17 +167,29 @@ fun RikkahubTheme(
         }
     }
 
+    // 玻璃采样配额：整个 App 一份，页面可以再套一层自己的（ChatPage 就是）。
+    // Ключ — ёмкость, а не enum scope: у BARS/SURFACES/FULL она одинаковая (3), и раньше
+    // переключение одной только области действия пересоздавало GlassLayerBudget, из-за чего
+    // каждый стеклянный узел заново брал слот (remember(budget) + DisposableEffect dispose/acquire).
+    val glassCapacity = glassSamplingLayerBudget(appearance.glassScope)
+    val glassLayerBudget = remember(glassCapacity) { GlassLayerBudget(glassCapacity) }
+
+    // 视觉语言：一个不可变对象，组件只从这里读「形状/颜色/材料/阴影」。
+    // remember(appearance) 不是优化而是正确性：DesignTokens 里有接口字段，每次组合重建一个
+    // 不等的新实例会让 LocalDesign 失效，于是任何一次点击都重组整棵读它的树。
+    val design = remember(appearance) { DesignTokens.of(appearance) }
+
     CompositionLocalProvider(
         LocalDarkMode provides darkTheme,
         LocalExtendColors provides extendColors,
         LocalOverscrollFactory provides null,
         LocalAppearance provides appearance,
+        LocalDesign provides design,
         LocalMotionScale provides appearance.motionScale,
         LocalHapticsLevel provides appearance.hapticsLevel,
         LocalAvatarShapeOption provides appearance.avatarShape,
         LocalListItemStyle provides appearance.listStyle,
-        // 玻璃采样配额：整个 App 一份，页面可以再套一层自己的（ChatPage 就是）
-        LocalGlassLayerBudget provides rememberGlassLayerBudget(appearance.glassScope),
+        LocalGlassLayerBudget provides glassLayerBudget,
         LocalDensity provides scaledDensity,
     ) {
         MaterialExpressiveTheme(

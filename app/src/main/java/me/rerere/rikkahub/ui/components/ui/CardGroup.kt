@@ -39,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
@@ -47,9 +46,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEachIndexed
 import me.rerere.rikkahub.data.datastore.ListItemStyle
-import me.rerere.rikkahub.ui.components.glass.GlassTarget
-import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
-import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
+import me.rerere.rikkahub.ui.design.DesignSurface
+import me.rerere.rikkahub.ui.design.SurfaceKind
+import me.rerere.rikkahub.ui.design.SurfaceSpec
+import me.rerere.rikkahub.ui.design.designSurface
+import me.rerere.rikkahub.ui.design.designSurfaceColor
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.modifier.hapticPress
 import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
@@ -319,20 +320,13 @@ private fun CardGroupFormItem(
 ) {
     val shape = cardGroupItemShape(index, count, style)
     // 卡片属于 CARD：SURFACES 及以上才有玻璃，默认 BARS 时这段完全不介入
-    val policy = rememberGlassPolicy()
-    Surface(
-        modifier = item.modifier
-            .fillMaxWidth()
-            .glassSurfaceFor(
-                target = GlassTarget.CARD,
-                shape = shape,
-                policy = policy,
-                containerColor = CustomColors.listItemColors.containerColor,
-                edges = hasOuterEdges(index, count, style),
-            ),
+    val spec = SurfaceSpec(
+        kind = SurfaceKind.CARD,
         shape = shape,
-        color = policy.containerColorFor(GlassTarget.CARD, CustomColors.listItemColors.containerColor),
-    ) {
+        edges = hasOuterEdges(index, count, style),
+        containerColor = CustomColors.listItemColors.containerColor,
+    )
+    DesignSurface(spec, item.modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -393,6 +387,8 @@ private fun CardGroupListItem(
     val geometry = cardGroupItemGeometry(style, index, count, corner.value, inner.value)
     val expandsOnPress = style == ListItemStyle.CARDS
     // 只有拼成一张卡时，按下的那一行才把内角张开成外角；FLAT/SEPARATED 不动
+    // Пружина при разгоне уходит ниже нуля, а RoundedCornerShape отрицательный
+    // радиус не принимает — прижимаем. Отсюда падало в AssistantPicker.
     val topCorner by animateDpAsState(
         targetValue = if (expandsOnPress && isPressed) corner else geometry.topDp.dp,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
@@ -403,26 +399,25 @@ private fun CardGroupListItem(
     )
 
     val itemShape = RoundedCornerShape(
-        topStart = topCorner,
-        topEnd = topCorner,
-        bottomStart = bottomCorner,
-        bottomEnd = bottomCorner,
+        topStart = topCorner.coerceAtLeast(0.dp),
+        topEnd = topCorner.coerceAtLeast(0.dp),
+        bottomStart = bottomCorner.coerceAtLeast(0.dp),
+        bottomEnd = bottomCorner.coerceAtLeast(0.dp),
     )
-    val policy = rememberGlassPolicy()
     val baseColors = item.colors ?: CustomColors.listItemColors
+    // 行属于 CARD：材料画在 clip 之前，底色 + 亮边要铺满整行，再由 clip 收成圆角
+    val spec = SurfaceSpec(
+        kind = SurfaceKind.CARD,
+        shape = itemShape,
+        edges = hasOuterEdges(index, count, style),
+        containerColor = baseColors.containerColor,
+    )
 
     ListItem(
         headlineContent = item.headlineContent ?: {},
         modifier = item.modifier
             .fillMaxWidth()
-            // 玻璃画在 clip 之前：底色 + 亮边要铺满整行，再由 clip 收成圆角
-            .glassSurfaceFor(
-                target = GlassTarget.CARD,
-                shape = itemShape,
-                policy = policy,
-                containerColor = baseColors.containerColor,
-                edges = hasOuterEdges(index, count, style),
-            )
+            .designSurface(spec)
             .clip(itemShape)
             .then(
                 if (item.onClick != null) {
@@ -440,12 +435,8 @@ private fun CardGroupListItem(
         supportingContent = item.supportingContent,
         leadingContent = item.leadingContent,
         trailingContent = item.trailingContent,
-        // ListItem 自己会铺一层不透明底色，玻璃开着时必须让出来，否则效果被实色盖死
-        colors = if (policy.isActiveFor(GlassTarget.CARD)) {
-            baseColors.copy(containerColor = Color.Transparent)
-        } else {
-            baseColors
-        },
+        // ListItem 自己会铺一层不透明底色，材料铺底时必须让出来，否则效果被实色盖死
+        colors = baseColors.copy(containerColor = designSurfaceColor(spec)),
     )
 }
 

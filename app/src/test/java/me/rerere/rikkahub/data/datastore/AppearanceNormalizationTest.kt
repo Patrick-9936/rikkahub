@@ -41,7 +41,7 @@ class AppearanceNormalizationTest {
             motionScale = Float.NaN,
             contrastLevel = Float.NaN,
         ).normalized()
-        assertEquals(CORNER_SCALE_RANGE.start, appearance.cornerScale, 0f)
+        assertEquals(1f, appearance.cornerScale, 0f)
         assertEquals(0f, appearance.motionScale, 0f)
         assertEquals(0f, appearance.contrastLevel, 0f)
     }

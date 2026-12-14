@@ -88,10 +88,11 @@ import me.rerere.rikkahub.ui.components.ai.FilesPicker
 import me.rerere.rikkahub.ui.components.ai.SearchMode
 import me.rerere.rikkahub.ui.components.ai.completion.WorkspaceCompletionProvider
 import me.rerere.rikkahub.ui.components.ai.rememberChatAttachmentPickerActions
+import me.rerere.rikkahub.ui.components.glass.GlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.glassSamplingLayerBudget
 import me.rerere.rikkahub.ui.components.glass.glassSource
 import me.rerere.rikkahub.ui.components.glass.isLiquidGlassSupported
 import me.rerere.rikkahub.ui.components.glass.rememberGlassBackdrop
-import me.rerere.rikkahub.ui.components.glass.rememberGlassLayerBudget
 import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
 import me.rerere.rikkahub.ui.components.glass.LocalGlassLayerBudget
 import me.rerere.rikkahub.ui.components.ui.GlassConfirmDialog
@@ -294,8 +295,12 @@ private fun ChatPageContent(
     val glassBackdrop = rememberGlassBackdrop()
     val appearance = LocalAppearance.current
     val glassPolicy = rememberGlassPolicy()
-    // 玻璃的采样配额：顶栏两个胶囊 + 输入面板就是三层，再多也不可能有（只有 BAR 会采样）
-    val glassLayerBudget = rememberGlassLayerBudget(appearance.glassScope)
+    // 玻璃的采样配额：顶栏两个胶囊 + 输入面板就是三层，再多也不可能有（只有 BAR 会采样）。
+    // Ключ здесь — ёмкость, а не scope: у BARS/SURFACES/FULL она одинаковая, а по enum
+    // бюджет пересоздавался на каждое переключение области и все слоты страницы
+    // перезахватывались заново (LocalGlassLayerBudget менял значение → все стеклянные узлы).
+    val glassCapacity = glassSamplingLayerBudget(appearance.glassScope)
+    val glassLayerBudget = remember(glassCapacity) { GlassLayerBudget(glassCapacity) }
     // 只有真的会走 backdrop 折射时才挂 layerBackdrop：不挂时少一整屏的离屏图层，
     // 玻璃关掉（0 级 / scope = OFF）或者系统版本不够时，开销和改动前一模一样
     val glassActive = isLiquidGlassSupported && glassPolicy.recordingSnapshot

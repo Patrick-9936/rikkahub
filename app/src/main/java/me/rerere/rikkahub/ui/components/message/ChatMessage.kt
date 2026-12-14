@@ -80,9 +80,6 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.AssistantAffectScope
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.model.replaceRegexes
-import me.rerere.rikkahub.ui.components.glass.GlassTarget
-import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
-import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.richtext.SelectableContent
 import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
@@ -91,6 +88,10 @@ import me.rerere.rikkahub.ui.components.ui.ChainOfThought
 import me.rerere.rikkahub.ui.components.ui.Favicon
 import me.rerere.rikkahub.ui.components.ui.FaviconRow
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.design.SurfaceKind
+import me.rerere.rikkahub.ui.design.SurfaceSpec
+import me.rerere.rikkahub.ui.design.designSurface
+import me.rerere.rikkahub.ui.design.designSurfaceColor
 import me.rerere.rikkahub.ui.modifier.HapticKind
 import me.rerere.rikkahub.ui.modifier.hapticPress
 import me.rerere.rikkahub.ui.modifier.shimmer
@@ -652,20 +653,19 @@ private fun ChatMessageBubble(
         RoundedCornerShape(topStart = tailCorner, topEnd = corner, bottomEnd = corner, bottomStart = corner)
     }
     val contentColor = contentColorFor(color)
-    // 气泡属于 LIST_ITEM：只有 FULL 才会被涂上玻璃，其余档位下策略原样返回，
+    // 气泡属于 LIST_ITEM：只有 FULL 才会被涂上材料，其余档位下渲染器原样返回，
     // 底色也回到调用方算好的那个颜色，观感和改动前一致。
-    val glassPolicy = rememberGlassPolicy()
+    val spec = SurfaceSpec(
+        kind = SurfaceKind.LIST_ITEM,
+        shape = shape,
+        edges = false,
+        containerColor = color,
+    )
     Box(
         modifier = modifier
-            .glassSurfaceFor(
-                target = GlassTarget.LIST_ITEM,
-                shape = shape,
-                policy = glassPolicy,
-                containerColor = color,
-                edges = false,
-            )
+            .designSurface(spec)
             .clipDrawing(shape)
-            .background(glassPolicy.containerColorFor(GlassTarget.LIST_ITEM, color))
+            .background(designSurfaceColor(spec))
             .then(
                 if (onClick != null) {
                     Modifier

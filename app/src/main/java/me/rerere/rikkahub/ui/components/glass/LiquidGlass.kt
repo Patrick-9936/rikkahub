@@ -1,11 +1,10 @@
 package me.rerere.rikkahub.ui.components.glass
 
 import android.os.Build
-import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -19,7 +18,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -28,24 +26,25 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.effects.runtimeShaderEffect
 import kotlin.math.max
 
 /**
- * 液滴玻璃：在模糊之上再加一层「折射 + 色散 + 边缘高光 + 内阴影」。
+ * 液滴玻璃：先模糊，再用 [LiquidGlassRefractionShader] 做折射 / 色散 / 边缘高光 / 内阴影。
  *
- * 两层效果不叠加成两次采样，而是同一个 renderEffect 链里先模糊再折射——
- * 一路 pass 同时有模糊和弯折，比 haze 一遍 + backdrop 一遍更省。
+ * ── 两档诚实度（代码里不撒谎，见 [glassSurface] 的分支）──
  *
- * 需要 API 33（AGSL RuntimeShader）。更低版本走 haze 模糊 + [Modifier.glassSurfaceOverlay]
- * 的手绘玻璃层，见 ChatInputHaze。
+ * 1. **有背景快照 + API 33+**：真的采样。模糊后的整页内容进着色器，边缘按 SDF 法线弯折，
+ *    左上是固定光向的 specular，贴边压暗 + 内阴影。这是唯一「真液体玻璃」的分支。
+ * 2. **没有快照**（卡片在取样层内部、弹窗/对话框在独立 window）：着色器**不采样**，
+ *    只画底色 + 1dp 亮边 + 顶部亮带 + 彩边 + 内阴影。它不是折射，是一块「被打光的板子」。
+ *    为什么卡片也不行：卡片本身就在 `layerBackdrop` 录制的那棵子树里，采到的会是它自己上一帧，
+ *    等于自己采样自己（见 [rememberGlassBackdrop] 的注释）。
  *
- * 各等级的具体数值在 GlassLevels.kt，全部是纯函数，有单测覆盖。
+ * 各等级数值在 GlassLevels.kt，全部是纯函数，有单测覆盖；着色器的数学在 LiquidGlassShader.kt。
  */
 val isLiquidGlassSupported: Boolean
-    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    get() = glassSupportsRuntimeShader(Build.VERSION.SDK_INT)
 
 /**
  * 记录背景快照：挂在包含「背景 + 滚动内容」的那层容器上，漂浮层再从这份快照里取像素。
@@ -53,6 +52,9 @@ val isLiquidGlassSupported: Boolean
  * 调用方必须给它一个**真的会画东西**的节点，而且这个节点不能包含玻璃层自己：
  * 采样节点如果在快照里，就是自己采样自己。空的（或没被放置的）节点录出来的图层是透明的，
  * 折射和模糊都没有像素可采，玻璃看着就和没开一样。
+ *
+ * 推论（也是本次改动的边界）：**卡片、按钮、气泡永远拿不到这份快照**——它们在录制子树里面。
+ * 想给它们真折射，得把取样层挪到它们之外（另一处 `layerBackdrop`），那是 ChatPage 的活。
  */
 @Composable
 fun rememberGlassBackdrop(): LayerBackdrop = rememberLayerBackdrop()
@@ -67,14 +69,19 @@ private val DispersionMagenta = Color(0xFFFF8BD4)
 /**
  * 给任意表面铺玻璃：唯一的入口，[paint] 决定走哪条路径。
  *
- * - [GlassPaint.BACKDROP]：有背景快照 + API 33 时，模糊和折射、色散在同一遍 renderEffect 里，
- *   外加手绘的底色/亮带/亮边/内阴影（`onDrawSurface`）；
+ * - [GlassPaint.BACKDROP]：有背景快照 + API 33 + 形状是圆角矩形时，**真折射**。
+ *   模糊和着色器在同一遍 renderEffect 链里（先模糊后折射，不多一次离屏），
+ *   再加手绘的底色 + 1dp 亮边（`onDrawSurface`）。specular / 色散 / 内阴影已经由着色器出，
+ *   所以这里不再叠库的 Highlight / InnerShadow 元素——那两个各自是一遍 pass。
  * - [GlassPaint.BLUR]：没有快照（旧系统、或调用方只想要 haze 的模糊），
- *   只画手绘玻璃层，模糊交给外层的 `hazeBlur`；
+ *   只画手绘玻璃层，模糊交给外层的 `hazeBlur`。
  * - [GlassPaint.TINT]：完全不采样，只有底色 + specular + 亮边 + 内阴影。
- *   卡片、按钮、弹窗走这条——便宜，且在纯色背景上也明显是玻璃。
+ *   卡片、按钮走这条——便宜，且在纯色背景上也明显是玻璃。
+ *   `litOptics = true`（只有 [GlassTarget.PANEL] 会传）时，同一套 SDF 光路交给着色器算
+ *   （见 GlassLitEffect.kt）：**仍然没有折射**，因为独立 window 里没有像素可采，
+ *   但边缘的法线、specular、内阴影是弯的，拐角不再是两条直线。
  *
- * [edges] = false 时只铺底色，不画亮带/亮边/色散。分组列表里相邻两行用它，
+ * [edges] = false 时只铺底色，不画亮带/亮边/色散/折射。分组列表里相邻两行用它，
  * 否则每一行都自带一圈边，中间那些 2dp 的缝会变成一叠横线。
  */
 @Composable
@@ -86,11 +93,28 @@ fun Modifier.glassSurface(
     tintAlpha: Float = glassTintAlpha(level),
     paint: GlassPaint = GlassPaint.BACKDROP,
     edges: Boolean = true,
+    litOptics: Boolean = false,
 ): Modifier {
     if (level <= 0 || paint == GlassPaint.NONE) return this
-    // 想采样但拿不到快照/系统太老：退到手绘层，而不是什么都不画
-    val wantsSample = paint == GlassPaint.BACKDROP && backdrop != null && isLiquidGlassSupported
+    // 想采样但拿不到快照/系统太老/着色器编译不过：退到手绘层，而不是什么都不画
+    val wantsSample = paint == GlassPaint.BACKDROP && backdrop != null && isLiquidGlassSupported &&
+        canRunLiquidGlassShader()
     if (!wantsSample) {
+        // 没有快照但形状和光向都在：弹窗这类大面积表面走「只打光、不折射」的着色器。
+        // 只在 2 级以上给：这一层要额外一张离屏缓冲（整块弹窗），1 级的薄玻璃不值这个价
+        if (litOptics && edges && level >= GLASS_LIT_MIN_LEVEL) {
+            val lit = rememberGlassLitShader(level)
+            if (lit != null) {
+                return glassLitRim(lit, shape).glassSurfaceOverlay(
+                    shape = shape,
+                    level = level,
+                    tintColor = containerColor,
+                    tintAlpha = tintAlpha,
+                    edges = edges,
+                    shaderOptics = true,
+                )
+            }
+        }
         return glassSurfaceOverlay(
             shape = shape,
             level = level,
@@ -111,45 +135,61 @@ fun Modifier.glassSurface(
     }
 
     val spec = remember(level) { glassSpec(level) }
+    // Path 只在这个尺寸/方向/密度下有效，drawWithCache 做不到这里（onDrawSurface 是 DrawScope），
+    // 所以自己拿一个缓存：尺寸不变时一帧都不会重建 Path
+    val pathCache = remember(shape) { GlassPathCache() }
+    // SDF 只对圆角矩形有定义；别的形状不加着色器，宁可不折射
+    val sdfSupported = shapeSupportsLiquidGlassSdf(shape)
+    val shaderOptics = edges && sdfSupported
+
     return this.drawBackdrop(
         backdrop = backdrop!!,
         shape = { shape },
         effects = {
             blur(radius = spec.blurRadiusDp.dp.toPx())
-            // lens 只支持 RoundedRectangularShape / CornerBasedShape，别的形状会直接抛异常
-            if (shape is CornerBasedShape) {
-                lens(
-                    refractionHeight = spec.refractionHeightDp.dp.toPx(),
-                    refractionAmount = spec.refractionAmountDp.dp.toPx(),
-                    depthEffect = spec.depthEffect,
-                    chromaticAberration = spec.chromaticAberration,
-                )
+            if (shaderOptics) {
+                val radii = liquidGlassCornerRadiiPx()
+                if (radii != null) {
+                    // 着色器实例按 key 缓存在节点的 RuntimeShaderCache 里：一次编译，之后每帧只改 uniform。
+                    // key 必须跟着源码走——同一个 key 换了字符串是不会重新编译的。
+                    runtimeShaderEffect(
+                        key = LIQUID_GLASS_SHADER_KEY,
+                        shaderString = LiquidGlassRefractionShader,
+                        uniformShaderName = "content",
+                    ) {
+                        liquidGlassUniforms(
+                            spec = spec,
+                            widthPx = size.width,
+                            heightPx = size.height,
+                            paddingPx = padding,
+                            radiiPx = radii,
+                            density = density,
+                        ).applyTo(this)
+                    }
+                }
             }
             // 折射会把底下压暗一点，提一点饱和度和对比补回来
             colorControls(brightness = 0.02f, contrast = 1.04f, saturation = 1.08f)
         },
-        highlight = {
-            Highlight(
-                width = spec.highlightWidthDp.dp,
-                blurRadius = (spec.highlightWidthDp * 0.6f).dp,
-                alpha = spec.highlightAlpha,
-            )
-        },
+        // 库的 Highlight / InnerShadow 各是一遍 pass，而且只有矩形/圆角矩形两种走法；
+        // 这两样已经在着色器里按法线算了，这里显式关掉（默认值是开着的，不传就会多两层）
+        highlight = null,
         shadow = null,
-        innerShadow = {
-            InnerShadow(
-                radius = spec.innerShadowRadiusDp.dp,
-                offset = DpOffset(0.dp, spec.innerShadowRadiusDp.dp / 2f),
-                color = Color.Black.copy(alpha = spec.innerShadowAlpha),
-            )
-        },
+        innerShadow = null,
         onDrawSurface = {
-            drawGlassSurface(
-                shape = shape,
-                level = level,
-                tintColor = containerColor,
-                tintAlpha = tintAlpha,
-                edges = edges,
+            drawGlassBody(
+                path = pathCache.path(shape, size, layoutDirection, this),
+                // 小对象，一帧最多三个（只有 BAR 会走这里）；真正贵的是 Path 和采样
+                paint = GlassBodyPaint(
+                    level = level,
+                    tintColor = containerColor,
+                    tintAlpha = tintAlpha,
+                    edges = edges,
+                    shaderOptics = shaderOptics,
+                    widthPx = size.width,
+                    heightPx = size.height,
+                    borderWidthPx = 1.dp.toPx(),
+                ),
             )
         },
     )
@@ -200,8 +240,11 @@ fun Modifier.glassDropShadow(shape: Shape, level: Int): Modifier {
 /**
  * 手绘玻璃层：底色 + 顶部亮带 + 色散彩边 + 1dp 亮边 + 底部内阴影。
  *
- * 只画不采样，所以哪儿都能用：API 33 以下贴在 haze 模糊上，就是「没有折射但确实是一块玻璃」；
- * API 33+ 由 [Modifier.glassSurface] 的 `onDrawSurface` 复用同一份代码。
+ * **没有折射**——只画不采样，所以哪儿都能用。API 33 以下贴在 haze 模糊上，就是
+ * 「没有折射但确实是一块玻璃」；卡片 / 按钮 / 弹窗全靠它。
+ *
+ * Path 和渐变都放在 `drawWithCache` 里：尺寸不变时一个都不会重建。
+ * （之前是每帧 `shape.createOutline()` 一次，FULL 档下屏上几十个气泡时这里就是纯粹的分配。）
  *
  * [edges] = false：只铺底色。分组列表里相邻的行用它，不然每行一圈描边会把整组切成一叠横线。
  */
@@ -211,16 +254,23 @@ fun Modifier.glassSurfaceOverlay(
     tintColor: Color,
     tintAlpha: Float = glassTintAlpha(level),
     edges: Boolean = true,
+    shaderOptics: Boolean = false,
 ): Modifier {
     if (level <= 0) return this
-    return this.drawBehind {
-        drawGlassSurface(
-            shape = shape,
+    return this.drawWithCache {
+        val path = glassPath(shape, size, layoutDirection, this)
+        val borderWidth = 1.dp.toPx()
+        val paint = GlassBodyPaint(
             level = level,
             tintColor = tintColor,
             tintAlpha = tintAlpha,
             edges = edges,
+            shaderOptics = shaderOptics,
+            widthPx = size.width,
+            heightPx = size.height,
+            borderWidthPx = borderWidth,
         )
+        onDrawBehind { drawGlassBody(path, paint) }
     }
 }
 
@@ -228,6 +278,8 @@ fun Modifier.glassSurfaceOverlay(
  * 玻璃表面的自发光部分。必须在 shape 的裁剪里画，否则圆角处会露出方角。
  *
  * 绘制顺序：底色 → 顶部 specular 亮带 → 顶部亮线 → 色散彩边 → 亮描边 → 底部内阴影。
+ * [shaderOptics] = true 时跳过 specular / 色散 / 内阴影：那三样已经由着色器按法线算过了，
+ * 再画一遍就是两倍亮，圆角处还会露出直线的破绽。
  */
 fun DrawScope.drawGlassSurface(
     shape: Shape,
@@ -235,47 +287,80 @@ fun DrawScope.drawGlassSurface(
     tintColor: Color,
     tintAlpha: Float = glassTintAlpha(level),
     edges: Boolean = true,
+    shaderOptics: Boolean = false,
 ) {
     if (level <= 0) return
-    val path = shape.toGlassPath(size, layoutDirection, this)
-    val borderWidth = 1.dp.toPx()
-    val specular = if (edges) glassSpecularAlpha(level) else 0f
-    val borderAlpha = if (edges) glassBorderAlpha(level) else 0f
-    val chromatic = if (edges) glassChromaticAlpha(level) else 0f
+    drawGlassBody(
+        path = glassPath(shape, size, layoutDirection, this),
+        paint = GlassBodyPaint(
+            level = level,
+            tintColor = tintColor,
+            tintAlpha = tintAlpha,
+            edges = edges,
+            shaderOptics = shaderOptics,
+            widthPx = size.width,
+            heightPx = size.height,
+            borderWidthPx = 1.dp.toPx(),
+        ),
+    )
+}
 
+/** 一次玻璃层的全部绘制参数。预计算好之后可以在缓存里反复用，不用每帧读 level */
+internal class GlassBodyPaint(
+    val level: Int,
+    val tintColor: Color,
+    val tintAlpha: Float,
+    edges: Boolean,
+    shaderOptics: Boolean,
+    val widthPx: Float,
+    val heightPx: Float,
+    val borderWidthPx: Float,
+) {
+    // 顶部亮带和底部内阴影共用同一档强度（改动前就是这么画的）；shaderOptics 时交给着色器，这里不出
+    val specularAlpha: Float = if (edges && !shaderOptics) glassSpecularAlpha(level) else 0f
+    val borderAlpha: Float = if (edges) glassBorderAlpha(level) else 0f
+    val chromaticAlpha: Float = if (edges && !shaderOptics) glassChromaticAlpha(level) else 0f
+}
+
+internal fun DrawScope.drawGlassBody(path: Path, paint: GlassBodyPaint) {
+    if (paint.level <= 0) return
+    val bodySize = Size(paint.widthPx, paint.heightPx)
+    val borderWidth = paint.borderWidthPx
     clipPath(path) {
-        if (tintAlpha > 0f) {
-            drawRect(color = tintColor.copy(alpha = tintAlpha))
+        if (paint.tintAlpha > 0f) {
+            drawRect(color = paint.tintColor.copy(alpha = paint.tintAlpha))
         }
 
         // 顶部一层从上往下淡出的光：玻璃「朝上」的那面反的是环境光
-        if (specular > 0f) {
-            val band = max(size.height * 0.55f, borderWidth * 6f)
+        if (paint.specularAlpha > 0f) {
+            val band = max(bodySize.height * 0.55f, borderWidth * 6f)
             drawRect(
                 brush = Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = specular),
-                    0.35f to Color.White.copy(alpha = specular * 0.28f),
+                    0f to Color.White.copy(alpha = paint.specularAlpha),
+                    0.35f to Color.White.copy(alpha = paint.specularAlpha * 0.28f),
                     1f to Color.Transparent,
                     startY = 0f,
                     endY = band,
                 ),
                 topLeft = Offset.Zero,
-                size = Size(size.width, band),
+                size = Size(bodySize.width, band),
             )
 
             // 顶边那道亮线：两端淡出，像 iOS 玻璃上面被光切了一刀
             val rim = borderWidth * 1.6f
-            clipRect(left = 0f, top = 0f, right = size.width, bottom = rim * 2f) {
+            clipRect(left = 0f, top = 0f, right = bodySize.width, bottom = rim * 2f) {
                 drawPath(
                     path = path,
                     brush = Brush.horizontalGradient(
                         0f to Color.Transparent,
-                        0.12f to Color.White.copy(alpha = specular),
-                        0.5f to Color.White.copy(alpha = (specular * 1.35f).coerceAtMost(1f)),
-                        0.88f to Color.White.copy(alpha = specular),
+                        0.12f to Color.White.copy(alpha = paint.specularAlpha),
+                        0.5f to Color.White.copy(
+                            alpha = (paint.specularAlpha * 1.35f).coerceAtMost(1f),
+                        ),
+                        0.88f to Color.White.copy(alpha = paint.specularAlpha),
                         1f to Color.Transparent,
                         startX = 0f,
-                        endX = size.width,
+                        endX = bodySize.width,
                     ),
                     style = Stroke(width = rim),
                 )
@@ -283,55 +368,103 @@ fun DrawScope.drawGlassSurface(
         }
 
         // 色散：左右两边各溢出一个色，中间透明，模拟折射把白光拆开
-        if (chromatic > 0f) {
+        if (paint.chromaticAlpha > 0f) {
             drawPath(
                 path = path,
                 brush = Brush.horizontalGradient(
-                    0f to DispersionCyan.copy(alpha = chromatic),
+                    0f to DispersionCyan.copy(alpha = paint.chromaticAlpha),
                     0.5f to Color.Transparent,
-                    1f to DispersionMagenta.copy(alpha = chromatic),
+                    1f to DispersionMagenta.copy(alpha = paint.chromaticAlpha),
                     startX = 0f,
-                    endX = size.width,
+                    endX = bodySize.width,
                 ),
                 style = Stroke(width = borderWidth * 2f),
             )
         }
 
         // 1dp 亮描边。描边是以路径为中心画的，裁剪后只留里面半条，所以要两倍宽才对得上 1dp
-        if (borderAlpha > 0f) {
+        if (paint.borderAlpha > 0f) {
             drawPath(
                 path = path,
-                color = Color.White.copy(alpha = borderAlpha),
+                color = Color.White.copy(alpha = paint.borderAlpha),
                 style = Stroke(width = borderWidth * 2f),
             )
         }
 
         // 底边的内阴影：贴着下面那圈压暗，玻璃才有厚度
-        if (specular > 0f) {
-            val startY = size.height * 0.7f
+        if (paint.specularAlpha > 0f) {
+            val startY = bodySize.height * 0.7f
             drawRect(
                 brush = Brush.verticalGradient(
                     0f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = specular * 0.5f),
+                    1f to Color.Black.copy(alpha = paint.specularAlpha * 0.5f),
                     startY = startY,
-                    endY = size.height,
+                    endY = bodySize.height,
                 ),
                 topLeft = Offset(0f, startY),
-                size = Size(size.width, size.height - startY),
+                size = Size(bodySize.width, bodySize.height - startY),
             )
         }
     }
 }
 
 // Shape → Path。Outline 的三种情况都要认，否则自定义形状会直接抛异常
-private fun Shape.toGlassPath(
+internal fun glassPath(
+    shape: Shape,
     size: Size,
     layoutDirection: LayoutDirection,
     density: Density,
 ): Path {
-    return when (val outline = createOutline(size, layoutDirection, density)) {
+    return when (val outline = shape.createOutline(size, layoutDirection, density)) {
         is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
         is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
         is Outline.Generic -> outline.path
+    }
+}
+
+/**
+ * Path 缓存的键。尺寸/方向/密度任何一项变了就得重建，其余时候直接复用。
+ *
+ * `shape` 按引用比（`Shape` 没有稳定的 equals），换了形状实例一定重建——那是每个组合建一次的事。
+ */
+internal data class GlassPathKey(
+    val shape: Shape,
+    val widthPx: Float,
+    val heightPx: Float,
+    val layoutDirection: LayoutDirection,
+    val density: Float,
+    val fontScale: Float,
+)
+
+/**
+ * `onDrawSurface` 里的 Path 缓存。
+ *
+ * 用 `remember(shape) { GlassPathCache() }` 挂在组合上：节点离开组合时一起回收，
+ * 不会跨屏泄漏，也不会每帧 `createOutline()`。
+ */
+internal class GlassPathCache {
+    private var key: GlassPathKey? = null
+    private var cached: Path? = null
+
+    fun path(
+        shape: Shape,
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Path {
+        val nextKey = GlassPathKey(
+            shape = shape,
+            widthPx = size.width,
+            heightPx = size.height,
+            layoutDirection = layoutDirection,
+            density = density.density,
+            fontScale = density.fontScale,
+        )
+        val existing = cached
+        if (existing != null && key == nextKey) return existing
+        val built = glassPath(shape, size, layoutDirection, density)
+        key = nextKey
+        cached = built
+        return built
     }
 }

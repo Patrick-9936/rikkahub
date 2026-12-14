@@ -69,6 +69,9 @@ private inline fun <reified T> json(
  *
  * 外观是手改概率最高的一段 JSON（旧版本写的枚举名、被截断的备份、同步来的半截文件），
  * 而 [toSettings] 是整份 fold：一个字段抛异常，读盘就退回全默认设置。这里只丢外观。
+ *
+ * 编码和读取都走 [AppearanceJson]：它有 `coerceInputValues`，认不出的枚举值只落到那个字段
+ * 自己的默认值，不再连累邻居字段；两边用同一个实例，写出来的和读回来的才是同一套规则。
  */
 private fun tolerantAppearance(
     key: Preferences.Key<String>,
@@ -78,9 +81,9 @@ private fun tolerantAppearance(
     key,
     property,
     set,
-    encode = { JsonInstant.encodeToString(it) },
+    encode = { AppearanceJson.encodeToString(it) },
     decode = { raw ->
-        runCatching { JsonInstant.decodeFromString<AppearanceSetting>(raw) }
+        runCatching { AppearanceJson.decodeFromString<AppearanceSetting>(raw) }
             .getOrElse { error ->
                 Log.w(TAG, "Failed to decode appearance, using defaults", error)
                 AppearanceSetting.DEFAULT

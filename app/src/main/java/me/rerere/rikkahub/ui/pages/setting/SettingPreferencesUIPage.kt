@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,9 +78,12 @@ import me.rerere.rikkahub.ui.components.ui.GlassFilledTonalButton
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
+import me.rerere.rikkahub.ui.pages.onboarding.OnboardingEntry
 import me.rerere.rikkahub.ui.modifier.rememberHapticsPreview
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.theme.rememberChatFontFamily
+import me.rerere.rikkahub.ui.theme.scaledCorner
+import me.rerere.rikkahub.ui.theme.scaledCornerShape
 import me.rerere.rikkahub.utils.plus
 import org.koin.androidx.compose.koinViewModel
 
@@ -154,6 +160,8 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
             contentPadding = contentPadding + PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Помощник: мастер первого запуска можно открыть заново в любой момент
+            item(key = "onboarding") { OnboardingEntry() }
             // 外观：密度/圆角/对比度/列表/头像/动画/震动/玻璃/字体
             // 每一项都有默认值且默认等于改动前的样子，所以这一组默认是「不需要动」的状态
             item {
@@ -181,9 +189,10 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                             value = appearance.cornerScale,
                             onValueChange = { value -> updateAppearance { it.copy(cornerScale = value) } },
                             valueRange = CORNER_SCALE_RANGE,
-                            steps = 9,
+                            steps = 19,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        CornerSample()
                     }
                     formItem(
                         headlineContent = { Text(stringResource(R.string.setting_appearance_contrast_title)) },
@@ -689,6 +698,69 @@ private fun ContrastSample() {
                 text = stringResource(R.string.setting_appearance_contrast_preview_outline),
                 color = colors.outline,
                 style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/** Базовые радиусы образца: те же 20/24dp, что у карточки CardGroup и пузыря сообщения */
+private val CornerSampleCard = 20.dp
+private val CornerSampleBubble = 24.dp
+
+/**
+ * Живой образец скруглений прямо под ползунком.
+ *
+ * Формула одна (константа × `cornerScale`), но эффект легко «не увидеть»: на большой карточке
+ * 20dp → 30dp читается как «ничего не произошло», а половина радиусов в интерфейсе задана
+ * литералами и от множителя не зависит вовсе. Поэтому здесь рядом лежат три фигуры, которые тема
+ * реально отдаёт компонентам, — и число в dp, чтобы шкала была измеримой, а не «на глаз».
+ */
+@Composable
+private fun CornerSample() {
+    val colors = MaterialTheme.colorScheme
+    val card = scaledCorner(CornerSampleCard)
+    val bubble = scaledCorner(CornerSampleBubble)
+    // Пузырь: верхний угол со стороны аватара поджат — та же формула, что в ChatMessageBubble
+    val bubbleShape = RoundedCornerShape(
+        topStart = bubble,
+        topEnd = scaledCorner(6.dp),
+        bottomEnd = bubble,
+        bottomStart = bubble,
+    )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Карточка CardGroup / карточка настройки
+            Surface(
+                modifier = Modifier.size(52.dp),
+                shape = scaledCornerShape(CornerSampleCard),
+                color = colors.primaryContainer,
+            ) {}
+            // Пузырь сообщения
+            Surface(
+                modifier = Modifier.size(width = 84.dp, height = 52.dp),
+                shape = bubbleShape,
+                color = colors.secondaryContainer,
+            ) {}
+            // Корпус поля ввода: роль largeIncreased, которую легко потерять в теме
+            Surface(
+                modifier = Modifier.size(width = 64.dp, height = 52.dp),
+                shape = MaterialTheme.shapes.largeIncreased,
+                color = colors.surfaceContainerHighest,
+            ) {}
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "${card.value.roundToInt()}dp",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
             )
         }
     }

@@ -39,10 +39,103 @@ data class AppearanceSetting(
     val listStyle: ListItemStyle = ListItemStyle.CARDS,
     /** 界面字体；SYSTEM = 系统默认（改动前的样子） */
     val interfaceFont: InterfaceFont = InterfaceFont.SYSTEM,
+    /** 整套视觉语言；[DesignLanguage.MATERIAL3] = 改动前的样子 */
+    val designLanguage: DesignLanguage = DesignLanguage.MATERIAL3,
+    /**
+     * 已经为哪个语言应用过推荐档位（见 [withProfileOf]）。
+     *
+     * null = 一次都没应用过，也就是这次改动之前的全部安装。字段只由 UI 在切换语言时写，
+     * 读盘/归一化都不碰它 —— 否则用 `copy()` 手工造出来的设置会显得「档位已经应用过」。
+     */
+    val profileAppliedFor: DesignLanguage? = null,
 ) {
     companion object {
         val DEFAULT = AppearanceSetting()
     }
+}
+
+/**
+ * 整套视觉语言。
+ *
+ * 三个，不再多：所谓「紧凑/终端」风格是 [DesignLanguage.MINIMAL] + 紧凑密度 + 纯列表样式，
+ * 单独给它一个语言只会把「字段 × 语言」这张表撑大一倍，而它的渲染和 MINIMAL 一模一样。
+ */
+@Serializable
+enum class DesignLanguage(
+    /** 这个语言有没有带折射的材料。策略层唯一读的开关。 */
+    val supportsGlass: Boolean,
+) {
+    @SerialName("material3")
+    MATERIAL3(supportsGlass = false),
+
+    @SerialName("liquid_glass")
+    LIQUID_GLASS(supportsGlass = true),
+
+    @SerialName("minimal")
+    MINIMAL(supportsGlass = false),
+}
+
+/**
+ * 语言给「用户没动过的字段」准备的推荐档位。
+ *
+ * 用 [AppearanceSetting.DEFAULT] 的同一个默认值，所以 `null` 表示「和 MATERIAL3 一样」：
+ * 每个语言只需要写自己真正不同的那几项。
+ */
+internal data class AppearanceProfile(
+    val cornerScale: Float = AppearanceSetting.DEFAULT.cornerScale,
+    val glassLevel: Int = AppearanceSetting.DEFAULT.glassLevel,
+    val glassScope: GlassScope = AppearanceSetting.DEFAULT.glassScope,
+    val avatarShape: AvatarShapeOption = AppearanceSetting.DEFAULT.avatarShape,
+    val listStyle: ListItemStyle = AppearanceSetting.DEFAULT.listStyle,
+    val motionScale: Float = AppearanceSetting.DEFAULT.motionScale,
+)
+
+/** 推荐档位表。MATERIAL3 就是默认值本身 —— 它就是「没有语言」。 */
+internal val DesignLanguage.profile: AppearanceProfile
+    get() = when (this) {
+        DesignLanguage.MATERIAL3 -> AppearanceProfile()
+        DesignLanguage.LIQUID_GLASS -> AppearanceProfile(
+            cornerScale = 1.15f,
+            glassLevel = 2,
+            glassScope = GlassScope.SURFACES,
+            avatarShape = AvatarShapeOption.SQUIRCLE,
+            listStyle = ListItemStyle.CARDS,
+            motionScale = 1f,
+        )
+        // 玻璃在这个语言里不被读取，档位归零只是别让「没玻璃却有玻璃档位」看起来像 bug
+        DesignLanguage.MINIMAL -> AppearanceProfile(
+            cornerScale = 0.7f,
+            glassLevel = 0,
+            glassScope = GlassScope.OFF,
+            avatarShape = AvatarShapeOption.ROUNDED_SQUARE,
+            listStyle = ListItemStyle.SEPARATED,
+            motionScale = 1f,
+        )
+    }
+
+/**
+ * 切换到 [language] 时用它推荐的档位填一遍。
+ *
+ * 规则只有一条：**值属于用户，语言只决定怎么解释它**。所以只补写仍然等于默认值的字段，
+ * 用户手动拖过的圆角、开过的玻璃等级原样留下。同一个语言重复调用是幂等的。
+ *
+ * 只能从 UI 的切换动作里调（`updateAppearance { it.withProfileOf(language) }`），
+ * 绝不能在 [normalized] 里调：那样「重置成默认」和「应用档位」会在每次读盘时互相打。
+ */
+internal fun AppearanceSetting.withProfileOf(language: DesignLanguage): AppearanceSetting {
+    if (profileAppliedFor == language) return this
+    val defaults = AppearanceSetting.DEFAULT
+    val target = language.profile
+    return copy(
+        cornerScale = if (cornerScale == defaults.cornerScale) target.cornerScale else cornerScale,
+        glassLevel = if (glassLevel == defaults.glassLevel) target.glassLevel else glassLevel,
+        glassScope = if (glassScope == defaults.glassScope) target.glassScope else glassScope,
+        avatarShape = if (avatarShape == defaults.avatarShape) target.avatarShape else avatarShape,
+        listStyle = if (listStyle == defaults.listStyle) target.listStyle else listStyle,
+        motionScale = if (motionScale == defaults.motionScale) target.motionScale else motionScale,
+        designLanguage = language,
+        profileAppliedFor = language,
+    )
 }
 
 @Serializable
@@ -142,7 +235,7 @@ enum class InterfaceFont {
 val GLASS_LEVEL_RANGE = 0..3
 
 /** 圆角倍率的可选范围，设置页的滑块也用它 */
-val CORNER_SCALE_RANGE = 0.5f..1.5f
+val CORNER_SCALE_RANGE = 0f..2f
 
 /**
  * 玻璃滑块（`0f..3f` 的连续值）→ 盘上的整数档。
@@ -158,10 +251,19 @@ fun glassLevelFromSlider(value: Float): Int =
 private fun Float.sanitized(floor: Float, ceiling: Float): Float =
     if (isNaN()) floor else coerceIn(floor, ceiling)
 
-/** 把外观设置收回合法范围；读盘后和每次修改后都会走一遍 */
+/**
+ * 把外观设置收回合法范围；读盘后和每次修改后都会走一遍。
+ *
+ * 刻意**不**看 [AppearanceSetting.designLanguage]：一旦这里出现 `when (language)`，
+ * 「解码 → 归一化 → 切语言」的顺序就会开始丢数据（切到没有玻璃的语言时把档位清零，
+ * 再切回来就找不到了）。语言只决定怎么解释这些值，不决定它们能不能存在。
+ */
 internal fun AppearanceSetting.normalized(): AppearanceSetting = copy(
-    cornerScale = cornerScale.sanitized(CORNER_SCALE_RANGE.start, CORNER_SCALE_RANGE.endInclusive),
+    // 0f в диапазоне теперь значит «прямые углы» — битое значение не должно давать их молча
+    cornerScale = if (cornerScale.isNaN()) 1f
+    else cornerScale.sanitized(CORNER_SCALE_RANGE.start, CORNER_SCALE_RANGE.endInclusive),
     motionScale = motionScale.sanitized(0f, 1f),
+    // 语言没有玻璃也要原样留着档位：用户切回来的时候值还在（见 §1.4 的表）
     glassLevel = glassLevel.coerceIn(GLASS_LEVEL_RANGE.start, GLASS_LEVEL_RANGE.endInclusive),
     contrastLevel = contrastLevel.sanitized(0f, 1f),
 )

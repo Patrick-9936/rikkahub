@@ -74,6 +74,43 @@ fun glassChromaticAlpha(level: Int): Float = when (level.coerceIn(0, 3)) {
     else -> 0.26f
 }
 
+/**
+ * 着色器里色散每通道的偏移（dp）。
+ *
+ * 和 [glassChromaticAlpha] 不是一回事：那是手绘彩边的透明度（没有采样时的替代品），
+ * 这个是真的去采三次背景、把 R/G/B 沿法线错开。0 就代表这条 pass 只采一次。
+ */
+fun glassDispersionAmountDp(level: Int): Float = when (level.coerceIn(0, 3)) {
+    0 -> 0f
+    1 -> 0f
+    2 -> 1.5f
+    else -> 2.8f
+}
+
+/**
+ * specular 的收窄指数：`max(n·L, 0)^falloff`。
+ *
+ * 越高高光越窄越硬。1 级是一整条漫射光带，3 级才是一条贴着轮廓的细线。
+ */
+fun glassSpecularFalloff(level: Int): Float = when (level.coerceIn(0, 3)) {
+    0 -> 1f
+    1 -> 2.2f
+    2 -> 2.8f
+    else -> 3.4f
+}
+
+/**
+ * 边缘压暗强度：玻璃侧壁比正面暗。
+ *
+ * 没有这一层，折射出来的边缘会和内部一样亮，观感是「贴了一张纸」而不是一块有厚度的料。
+ */
+fun glassEdgeDarkenAlpha(level: Int): Float = when (level.coerceIn(0, 3)) {
+    0 -> 0f
+    1 -> 0.10f
+    2 -> 0.16f
+    else -> 0.22f
+}
+
 /** 库自带 Highlight 的宽度（dp），等级越高越宽 */
 fun glassHighlightWidthDp(level: Int): Float = when (level.coerceIn(0, 3)) {
     0 -> 0f
@@ -139,6 +176,12 @@ data class GlassSpec(
     val innerShadowAlpha: Float,
     val shadowRadiusDp: Int,
     val shadowAlpha: Float,
+    /** 着色器里每通道色散偏移（dp），0 = 不色散（只采一次背景） */
+    val dispersionAmountDp: Float,
+    /** specular 指数：越大高光越窄 */
+    val specularFalloff: Float,
+    /** 边缘侧壁压暗强度 */
+    val edgeDarkenAlpha: Float,
 )
 
 /**
@@ -169,6 +212,9 @@ fun glassSpec(level: Int): GlassSpec {
         innerShadowAlpha = glassInnerShadowAlpha(l),
         shadowRadiusDp = glassShadowRadiusDp(l),
         shadowAlpha = glassShadowAlpha(l),
+        dispersionAmountDp = glassDispersionAmountDp(l),
+        specularFalloff = glassSpecularFalloff(l),
+        edgeDarkenAlpha = glassEdgeDarkenAlpha(l),
     )
 }
 

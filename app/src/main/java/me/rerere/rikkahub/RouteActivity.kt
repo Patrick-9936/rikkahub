@@ -32,7 +32,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -62,6 +64,7 @@ import me.rerere.ui.toast.rememberToasterState
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import me.rerere.rikkahub.data.datastore.SettingsStore
+import me.rerere.rikkahub.data.datastore.OnboardingStore
 import me.rerere.rikkahub.data.datastore.DEFAULT_CODEX_PROVIDER_ID
 import me.rerere.rikkahub.data.datastore.DEFAULT_GEMINI_OAUTH_PROVIDER_ID
 import me.rerere.rikkahub.data.db.DatabaseMigrationTracker
@@ -114,6 +117,7 @@ import me.rerere.rikkahub.ui.pages.imggen.ImageGenPage
 import me.rerere.rikkahub.ui.pages.log.LogPage
 import me.rerere.rikkahub.ui.pages.mediacreation.MediaCreationPage
 import me.rerere.rikkahub.ui.pages.mediacreation.MediaCreationSessionsPage
+import me.rerere.rikkahub.ui.pages.onboarding.OnboardingScreen
 import me.rerere.rikkahub.ui.pages.search.SearchPage
 import me.rerere.rikkahub.ui.pages.setting.SettingAboutPage
 import me.rerere.rikkahub.ui.pages.setting.SettingAccessibilityPage
@@ -340,6 +344,16 @@ class RouteActivity : ComponentActivity() {
             while (pendingIntents.isNotEmpty()) {
                 handleIntent(pendingIntents.removeFirst())
             }
+        }
+
+        // Мастер первого запуска. Показывается, только если флаг не проставлен (или сценарий
+        // обновился), и рисуется поверх дерева — сам NavDisplay не тронут.
+        val onboardingStore = koinInject<OnboardingStore>()
+        val onboarding by onboardingStore.state.collectAsStateWithLifecycle()
+        var onboardingHidden by remember { mutableStateOf(false) }
+        // Вернулись из настроек провайдеров — мастер снова на экране, шаг сохранён в сторе
+        LaunchedEffect(backStack.size) {
+            if (backStack.size <= initialChatIds.size) onboardingHidden = false
         }
 
         SharedTransitionLayout {
@@ -707,6 +721,25 @@ class RouteActivity : ComponentActivity() {
 
                         }
                     )
+                    // Мастер «Помощник Рикка»: слоем поверх дерева, чтобы не трогать NavDisplay.
+                    // Пропуск/финиш пишут флаг в OnboardingStore, и слой гаснет сам.
+                    AnimatedVisibility(
+                        visible = onboarding?.shouldAutoShow == true && !onboardingHidden,
+                        modifier = Modifier.fillMaxSize(),
+                        enter = fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
+                        exit = fadeOut(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    ) {
+                        OnboardingScreen(
+                            onOpenProviders = {
+                                // Уходим в чужие настройки провайдеров; на возврате LaunchedEffect
+                                // выше снимет флаг скрытия, и мастер продолжится с того же шага
+                                onboardingHidden = true
+                                if (backStack.lastOrNull() != Screen.SettingProvider) {
+                                    backStack.add(Screen.SettingProvider)
+                                }
+                            },
+                        )
+                    }
                     if (BuildConfig.DEBUG) {
                         Text(
                             text = "[开发模式]",
