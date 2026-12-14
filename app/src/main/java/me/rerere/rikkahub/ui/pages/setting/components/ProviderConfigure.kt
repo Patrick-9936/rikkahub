@@ -569,9 +569,9 @@ private fun ProviderConfigureOpenAI(
     val toaster = LocalToaster.current
     val responseAPIWarning = stringResource(R.string.setting_provider_page_response_api_warning)
 
-    CardGroup {
-    // буфер читается здесь: внутри CardGroup композаблы запрещены
     val clipboardKey = rememberClipboardApiKey()
+
+    CardGroup {
         nameItem(provider, onEdit)
         apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester, clipboardKey)
         textFieldItem(
@@ -939,9 +939,9 @@ private fun ProviderConfigureClaude(
     onEdit: (provider: ProviderSetting) -> Unit,
     keyFocusRequester: FocusRequester? = null,
 ) {
-    CardGroup {
-    // буфер читается здесь: внутри CardGroup композаблы запрещены
     val clipboardKey = rememberClipboardApiKey()
+
+    CardGroup {
         nameItem(provider, onEdit)
         apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester, clipboardKey)
         textFieldItem(
@@ -1018,9 +1018,9 @@ private fun ProviderConfigureGoogle(
     }
     val useServiceAccount = provider.vertexAI && provider.useServiceAccount
 
-    CardGroup {
-    // буфер читается здесь: внутри CardGroup композаблы запрещены
     val clipboardKey = rememberClipboardApiKey()
+
+    CardGroup {
         nameItem(provider, onEdit)
         if (!useServiceAccount) {
             apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester, clipboardKey)
