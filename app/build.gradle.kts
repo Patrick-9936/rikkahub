@@ -23,8 +23,8 @@ android {
         applicationId = "excp.rikkahub"
         minSdk = 26
         targetSdk = 37
-        versionCode = 201
-        versionName = "3.3.4-agent.5"
+        versionCode = (findProperty("agentVersionCode") as String?)?.toInt() ?: 202
+        versionName = (findProperty("agentVersionName") as String?) ?: "3.3.4-agent.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

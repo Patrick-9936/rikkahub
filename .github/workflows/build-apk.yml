@@ -97,16 +97,41 @@ jobs:
           grep -o '"identityHash": "[a-f0-9]*"' \
             app/schemas/me.rerere.rikkahub.data.db.AppDatabase/34.json || true
 
+      - name: Resolve version
+        # На теге берём номер прямо из него: agent-v3.3.4-agent.6 -> 3.3.4-agent.6,
+        # versionCode = 200 + N. Иначе APK уезжает с версией из build.gradle.kts,
+        # и приложение не видит само себя в обновлениях.
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/agent-v* ]]; then
+            TAG="${GITHUB_REF_NAME#agent-v}"
+            N="${TAG##*agent.}"
+            if [[ "$N" =~ ^[0-9]+$ ]]; then
+              echo "name=$TAG" >> "$GITHUB_OUTPUT"
+              echo "code=$((200 + N))" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
       - name: Assemble
         # R8 на этом проекте иногда подвисает; ограничиваем, чтобы зависание падало
         # за полчаса, а не жгло два часа раннера.
         timeout-minutes: 25
-        run: ./gradlew assembleRelease --stacktrace --no-configuration-cache
+        run: |
+          ARGS=()
+          if [[ -n "${{ steps.ver.outputs.name }}" ]]; then
+            ARGS+=("-PagentVersionName=${{ steps.ver.outputs.name }}")
+            ARGS+=("-PagentVersionCode=${{ steps.ver.outputs.code }}")
+          fi
+          ./gradlew assembleRelease --stacktrace --no-configuration-cache "${ARGS[@]}"
 
       - name: Collect APKs
         run: |
           mkdir -p dist
-          VERSION=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          VERSION="${{ steps.ver.outputs.name }}"
+          if [ -z "$VERSION" ]; then
+            VERSION=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          fi
+          VERSION=${VERSION:-dev}
           # берём только github-флейвор: play-вариант нужен для Google Play, не для APK
           cp app/build/outputs/apk/github/release/app-github-arm64-v8a-release.apk \
             "dist/rikkahub-agent-${VERSION}-arm64-v8a.apk"
@@ -122,11 +147,7 @@ jobs:
           if-no-files-found: error
 
       # Тег вида agent-v3.3.4 — публикуем установочный APK в GitHub Releases.
-      - name: Resolve version
-        if: startsWith(github.ref, 'refs/tags/agent-v')
-        id: ver
-        run: echo "name=${GITHUB_REF_NAME#agent-v}" >> "$GITHUB_OUTPUT"
-
+      # Версия уже разобрана шагом Resolve version выше.
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/agent-v')
         uses: softprops/action-gh-release@v2
