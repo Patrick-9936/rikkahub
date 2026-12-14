@@ -179,12 +179,14 @@ fun ErrorCard(
                     )
                 }
             }
+            // stringResource нельзя вызывать из onClick-лямбды
+            val unknownError = stringResource(R.string.error_unknown)
             IconButton(
                 onClick = {
                     scope.launch {
                         clipboard.setClipEntry(
                             ClipEntry(
-                                clipData = ClipData.newPlainText("Error", error.error.message ?: stringResource(R.string.error_unknown))
+                                clipData = ClipData.newPlainText("Error", error.error.message ?: unknownError)
                             )
                         )
                     }

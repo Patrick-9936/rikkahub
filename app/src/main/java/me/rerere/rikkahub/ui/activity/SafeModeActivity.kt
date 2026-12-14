@@ -417,6 +417,8 @@ private fun AssistantPickerSheet(
 ) {
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
+    // 玻璃策略：关着时 containerColorFor 原样返回 fallback，所以外观不受影响
+    val policy = rememberPanelPolicy()
     var selectedTagIds by remember { mutableStateOf(emptySet<Uuid>()) }
     val filteredAssistants = remember(settings.assistants, selectedTagIds) {
         if (selectedTagIds.isEmpty()) settings.assistants

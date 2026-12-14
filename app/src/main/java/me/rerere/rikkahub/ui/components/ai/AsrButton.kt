@@ -87,6 +87,8 @@ internal fun AsrButton(
         ASRStatus.Connecting -> AsrDisplayState.Connecting
         ASRStatus.Listening, ASRStatus.Stopping -> AsrDisplayState.Active
     }
+    // transitionSpec не @Composable, поэтому спек берём заранее
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec()
 
     Surface(
         onClick = onClick,
@@ -101,7 +103,7 @@ internal fun AsrButton(
         AnimatedContent(
             targetState = displayState,
             transitionSpec = {
-                (fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) togetherWith fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()))
+                (fadeIn(effectsSpec) togetherWith fadeOut(effectsSpec))
                     .using(SizeTransform(clip = false))
             },
             label = "asr_content_switch"
