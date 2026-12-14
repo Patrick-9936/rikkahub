@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -88,7 +89,9 @@ internal fun AsrButton(
         ASRStatus.Listening, ASRStatus.Stopping -> AsrDisplayState.Active
     }
     // transitionSpec не @Composable, поэтому спек берём заранее
-    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec()
+    // тип указываем явно: defaultEffectsSpec<T> дженерик, без контекста T не выводится
+    val effectsSpec: FiniteAnimationSpec<Float> =
+        MaterialTheme.motionScheme.defaultEffectsSpec()
 
     Surface(
         onClick = onClick,
