@@ -117,7 +117,14 @@ class GlassScopeTest {
             val a3 = glassTargetTintAlpha(GlassScope.FULL, 3, target)
             assertTrue("$target level 1 visible", a1 > 0f)
             assertTrue("$target must never be fully opaque", a1 <= 0.92f && a3 <= 0.92f)
-            assertTrue("$target must get lighter as the level rises", a1 > a2 && a2 > a3)
+            // 有些目标（LIST_ITEM）等级被钳死，滑块不动它 —— 对这些只要求不忽明忽暗
+            val saturates = glassTargetLevel(GlassScope.FULL, 1, target) ==
+                glassTargetLevel(GlassScope.FULL, 3, target)
+            if (saturates) {
+                assertTrue("$target stays put when its level is clamped", a1 == a2 && a2 == a3)
+            } else {
+                assertTrue("$target must get lighter as the level rises", a1 > a2 && a2 > a3)
+            }
         }
         // 承载文字的表面要比纯面板更实，否则壁纸会把正文吞掉
         val level = 2
