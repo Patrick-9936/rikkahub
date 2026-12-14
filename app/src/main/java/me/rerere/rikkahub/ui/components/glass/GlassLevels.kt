@@ -286,6 +286,11 @@ fun glassTargetLevel(scope: GlassScope, level: Int, target: GlassTarget): Int {
  * [backdropAvailable] 在面板上是 false：底部弹窗和对话框跑在独立的 window 里，
  * 取样的是那层 window 自己的图层，拿不到页面内容。那里诚实地只做底色 + 亮边，
  * 不假装有折射（详见 GlassSurface.kt 的注释）。
+ *
+ * CARD/BUTTON/LIST_ITEM здесь остаются [GlassPaint.TINT] — это ответ про **эту** функцию,
+ * которая ничего не знает о сцене. Апгрейд до настоящего сэмплирования делает
+ * `glassSurfaceFor`: карточка и кнопка при наличии `SceneBackdrop.page` сэмплируют фон
+ * страницы (см. `SceneBackdrop.kt`). Так чистая функция остаётся чистой, а её тесты не врут.
  */
 fun glassTargetPaint(
     scope: GlassScope,
@@ -325,10 +330,11 @@ fun glassTargetsInScope(scope: GlassScope): Set<GlassTarget> =
     GlassTarget.entries.filter { scope.enablesGlass(it) }.toSet()
 
 /**
- * 允许同时做真实采样的层数。
+ * 允许同时做真实采样的层数 — для полноэкранных поверхностей.
  *
  * 顶栏胶囊左右各一个，加上输入面板，就是三层——再多是不可能的，因为只有这三处属于 BAR。
- * 卡片/按钮/气泡永远不会出现在采样预算里，它们只有着色，没有采样。
+ * Карточки и кнопки здесь не считаются: их проход ограничен размером узла, а не экрана,
+ * и у них своя квота (`MAX_PAGE_GLASS_SAMPLING_LAYERS`, см. GlassPolicy.kt).
  */
 fun glassSamplingLayerBudget(scope: GlassScope): Int = when (scope) {
     GlassScope.OFF -> 0

@@ -3329,4 +3329,17 @@
   <string name="onboarding_welcome_body">I\'ll help you choose the language, tune the look, connect a provider and check that everything works. Every step can be skipped.</string>
   <string name="onboarding_welcome_subtitle">Your guide through RikkaHub</string>
   <string name="onboarding_welcome_title">Hello, I\'m Rikka</string>
+  <!-- Visual languages: the switch itself and the short labels for the four segment buttons -->
+  <string name="setting_appearance_language_section">Visual language</string>
+  <string name="setting_appearance_language_title">Design language</string>
+  <string name="setting_appearance_language_desc">Sets corners, glass, list style and avatar shape to what the language recommends. Anything you changed by hand stays as it is.</string>
+  <string name="setting_appearance_language_material3">Material 3</string>
+  <string name="setting_appearance_language_liquid_glass">Liquid Glass</string>
+  <string name="setting_appearance_language_minimal">Minimal</string>
+  <string name="setting_appearance_glass_unsupported_title">No glass in this language</string>
+  <string name="setting_appearance_glass_unsupported_desc">Glass is part of Liquid Glass. Switch the visual language to Liquid Glass to tune refraction, coverage and blur.</string>
+  <string name="setting_appearance_glass_scope_off_short">None</string>
+  <string name="setting_appearance_glass_scope_bars_short">Bars</string>
+  <string name="setting_appearance_glass_scope_surfaces_short">Surfaces</string>
+  <string name="setting_appearance_glass_scope_full_short">All</string>
 </resources>

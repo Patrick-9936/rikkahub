@@ -5,16 +5,21 @@ import android.graphics.Typeface
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.HorizontalDivider
@@ -25,10 +30,13 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,11 +44,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,6 +69,7 @@ import me.rerere.rikkahub.data.datastore.AppearanceSetting
 import me.rerere.rikkahub.data.datastore.AvatarShapeOption
 import me.rerere.rikkahub.data.datastore.CORNER_SCALE_RANGE
 import me.rerere.rikkahub.data.datastore.ChatFontFamily
+import me.rerere.rikkahub.data.datastore.DesignLanguage
 import me.rerere.rikkahub.data.datastore.DisplaySetting
 import me.rerere.rikkahub.data.datastore.GLASS_LEVEL_RANGE
 import me.rerere.rikkahub.data.datastore.GlassScope
@@ -66,8 +78,15 @@ import me.rerere.rikkahub.data.datastore.HapticsLevel
 import me.rerere.rikkahub.data.datastore.InterfaceFont
 import me.rerere.rikkahub.data.datastore.ListItemStyle
 import me.rerere.rikkahub.data.datastore.UiDensity
+import me.rerere.rikkahub.data.datastore.withProfileOf
 import me.rerere.rikkahub.data.files.FileFolders
 import me.rerere.rikkahub.data.files.FileUtils
+import me.rerere.rikkahub.ui.components.glass.LocalPageGlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.LocalSceneBackdrop
+import me.rerere.rikkahub.ui.components.glass.glassPageSource
+import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
+import me.rerere.rikkahub.ui.components.glass.rememberPageGlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.rememberSceneBackdrop
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.ui.CardGroup
@@ -77,6 +96,13 @@ import me.rerere.rikkahub.ui.components.ui.ConnectedChoiceLabel
 import me.rerere.rikkahub.ui.components.ui.GlassFilledTonalButton
 import me.rerere.rikkahub.ui.components.ui.switchItem
 import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.rikkahub.ui.design.DesignBackground
+import me.rerere.rikkahub.ui.design.DesignSurface
+import me.rerere.rikkahub.ui.design.DesignTokens
+import me.rerere.rikkahub.ui.design.LocalDesign
+import me.rerere.rikkahub.ui.design.SurfaceKind
+import me.rerere.rikkahub.ui.design.SurfaceSpec
+import me.rerere.rikkahub.ui.design.SurfaceTone
 import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 import me.rerere.rikkahub.ui.pages.onboarding.OnboardingEntry
 import me.rerere.rikkahub.ui.modifier.rememberHapticsPreview
@@ -139,6 +165,18 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
+    // 底色和快照。Liquid Glass 的底色画在页面里（DesignBackground），不是 Scaffold 的实色，
+    // 否则再好的效果也被一块 #000 盖死。
+    //
+    // Снапшот здесь — `page`, а не `chrome`: карточки лежат В списке, и снимок с контентом
+    // они сэмплировали бы сами себя (прошлый кадр). `page` пишет только фон, и список стоит
+    // рядом с записываемым узлом, а не внутри него.
+    val liquid = appearance.designLanguage == DesignLanguage.LIQUID_GLASS
+    val glassPolicy = rememberGlassPolicy()
+    val scene = rememberSceneBackdrop(page = glassPolicy.recordingPageSnapshot)
+    // Квота для карточек: запись карточки стоит её площадь, а не экран, поэтому лимит свой
+    val pageGlassBudget = rememberPageGlassLayerBudget(glassPolicy)
+
     Scaffold(
         topBar = {
             LargeFlexibleTopAppBar(
@@ -149,462 +187,523 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                     BackButton()
                 },
                 scrollBehavior = scrollBehavior,
-                colors = CustomColors.topBarColors
+                // LG 的顶栏不能用实色：背景画在下面，实色会在屏幕上切出一条黑边
+                colors = if (liquid) {
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    )
+                } else {
+                    CustomColors.topBarColors
+                },
             )
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = CustomColors.topBarColors.containerColor
+        containerColor = if (liquid) Color.Transparent else CustomColors.topBarColors.containerColor,
     ) { contentPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding + PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        CompositionLocalProvider(
+            LocalSceneBackdrop provides scene,
+            LocalPageGlassLayerBudget provides pageGlassBudget,
         ) {
-            // Помощник: мастер первого запуска можно открыть заново в любой момент
-            item(key = "onboarding") { OnboardingEntry() }
-            // 外观：密度/圆角/对比度/列表/头像/动画/震动/玻璃/字体
-            // 每一项都有默认值且默认等于改动前的样子，所以这一组默认是「不需要动」的状态
-            item {
-                CardGroup(
-                    title = { Text(stringResource(R.string.setting_page_appearance_section)) },
+            Box(modifier = Modifier.fillMaxSize()) {
+                // В записываемый узел кладём ТОЛЬКО фон. Список с карточками стоит рядом:
+                // попади карточка в снимок страницы, она сэмплировала бы собственный прошлый кадр.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .glassPageSource(scene),
                 ) {
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_density_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_density_desc)) },
-                    ) {
-                        ConnectedChoiceButtons(
-                            options = UiDensity.entries,
-                            selected = appearance.uiDensity,
-                            onSelect = { density -> updateAppearance { it.copy(uiDensity = density) } },
-                        ) { option, selected ->
-                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
-                        }
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_corner_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_corner_desc)) },
-                        trailingContent = { CardGroupValue("${(appearance.cornerScale * 100).roundToInt()}%") },
-                    ) {
-                        Slider(
-                            value = appearance.cornerScale,
-                            onValueChange = { value -> updateAppearance { it.copy(cornerScale = value) } },
-                            valueRange = CORNER_SCALE_RANGE,
-                            steps = 19,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        CornerSample()
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_contrast_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_contrast_desc)) },
-                        trailingContent = { CardGroupValue("${(appearance.contrastLevel * 100).roundToInt()}%") },
-                    ) {
-                        Slider(
-                            value = appearance.contrastLevel,
-                            onValueChange = { value -> updateAppearance { it.copy(contrastLevel = value) } },
-                            valueRange = 0f..1f,
-                            // 0/10/…/100 十档，20% 的差别在描边上看得出来
-                            steps = 9,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        // 滑块下面就地放一份样品：不用离开这一屏，「拖动 → 颜色变」是同一眼的事
-                        ContrastSample()
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_list_style_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_list_style_desc)) },
-                    ) {
-                        ConnectedChoiceButtons(
-                            options = ListItemStyle.entries,
-                            selected = appearance.listStyle,
-                            onSelect = { style -> updateAppearance { it.copy(listStyle = style) } },
-                        ) { option, selected ->
-                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
-                        }
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_avatar_shape_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_avatar_shape_desc)) },
-                    ) {
-                        ConnectedChoiceButtons(
-                            options = AvatarShapeOption.entries,
-                            selected = appearance.avatarShape,
-                            onSelect = { shape -> updateAppearance { it.copy(avatarShape = shape) } },
-                        ) { option, selected ->
-                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
-                        }
-                    }
+                    // MATERIAL3 / MINIMAL 下这就是一条 colorScheme.background，和改动前逐像素一致
+                    DesignBackground(Modifier.matchParentSize())
                 }
-            }
-
-            item {
-                CardGroup(
-                    title = { Text(stringResource(R.string.setting_appearance_motion_section)) },
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = contentPadding + PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_motion_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_motion_desc)) },
-                        trailingContent = { CardGroupValue("${(appearance.motionScale * 100).roundToInt()}%") },
-                    ) {
-                        Slider(
-                            value = appearance.motionScale,
-                            onValueChange = { value -> updateAppearance { it.copy(motionScale = value) } },
-                            valueRange = 0f..1f,
-                            steps = 3,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_haptics_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_haptics_desc)) },
-                    ) {
-                        ConnectedChoiceButtons(
-                            options = HapticsLevel.entries,
-                            selected = appearance.hapticsLevel,
-                            onSelect = { level ->
-                                previewHaptics(level)
-                                updateAppearance { it.copy(hapticsLevel = level) }
-                            },
-                        ) { option, selected ->
-                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
-                        }
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_haptics_test_title)) },
-                        supportingContent = { Text(stringResource(appearance.hapticsLevel.testDesc())) },
-                    ) {
-                        // 走的是和普通点击一样的 AppearanceHaptics.probe()，不是另开一个 Vibrator：
-                        // 按下去有反应，说明整个档位链路是通的
-                        GlassFilledTonalButton(onClick = { scope.launch { hapticsProbe.probe() } }) {
-                            Text(stringResource(R.string.setting_appearance_haptics_test_action))
-                        }
-                    }
-                    switchItem(
-                        checked = appearance.tabularNumbers,
-                        onCheckedChange = { enabled -> updateAppearance { it.copy(tabularNumbers = enabled) } },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_tabular_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_tabular_title)) },
-                    )
-                }
-            }
-
-            item {
-                CardGroup(
-                    title = { Text(stringResource(R.string.setting_appearance_glass_section)) },
-                ) {
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_glass_scope_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_glass_scope_desc)) },
-                        trailingContent = { CardGroupValue(appearance.glassScope.labelUI()) },
-                    ) {
-                        ConnectedChoiceButtons(
-                            options = GlassScope.entries,
-                            selected = appearance.glassScope,
-                            onSelect = { scope -> updateAppearance { it.copy(glassScope = scope) } },
-                            minHeight = 56.dp,
-                        ) { option, selected ->
-                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
-                        }
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_glass_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_glass_desc)) },
-                        trailingContent = {
-                            CardGroupValue(
-                                if (appearance.glassLevel <= 0) {
-                                    stringResource(R.string.setting_appearance_glass_off)
-                                } else {
-                                    "${appearance.glassLevel} / ${GLASS_LEVEL_RANGE.last}"
+                    // Помощник: мастер первого запуска можно открыть заново в любой момент
+                    item(key = "onboarding") { OnboardingEntry() }
+                    // 外观：密度/圆角/对比度/列表/头像/动画/震动/玻璃/字体
+                    // 每一项都有默认值且默认等于改动前的样子，所以这一组默认是「不需要动」的状态
+                    item {
+                        CardGroup(
+                            title = { Text(stringResource(R.string.setting_page_appearance_section)) },
+                        ) {
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_density_title)) },
+                                supportingContent = { Text(stringResource(R.string.setting_appearance_density_desc)) },
+                            ) {
+                                ConnectedChoiceButtons(
+                                    options = UiDensity.entries,
+                                    selected = appearance.uiDensity,
+                                    onSelect = { density -> updateAppearance { it.copy(uiDensity = density) } },
+                                ) { option, selected ->
+                                    ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
                                 }
-                            )
-                        },
-                    ) {
-                        Slider(
-                            value = appearance.glassLevel.toFloat(),
-                            onValueChange = { value ->
-                                // 和 normalized() 同一套取整规则，滑块停在哪档就存哪档
-                                val level = glassLevelFromSlider(value)
-                                if (level != appearance.glassLevel) {
-                                    updateAppearance { it.copy(glassLevel = level) }
-                                }
-                            },
-                            valueRange = GLASS_LEVEL_RANGE.first.toFloat()..GLASS_LEVEL_RANGE.last.toFloat(),
-                            steps = 2,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-
-            item {
-                CardGroup(
-                    title = { Text(stringResource(R.string.setting_appearance_font_section)) },
-                ) {
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_font_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_font_desc)) },
-                    ) {
-                        ConnectedChoiceButtons(
-                            options = InterfaceFont.entries,
-                            selected = appearance.interfaceFont,
-                            onSelect = { font -> updateAppearance { it.copy(interfaceFont = font) } },
-                            minHeight = 56.dp,
-                        ) { option, selected ->
-                            ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
-                        }
-                    }
-                }
-            }
-
-            item {
-                CardGroup {
-                    item(
-                        onClick = { updateAppearance { AppearanceSetting.DEFAULT } },
-                        headlineContent = { Text(stringResource(R.string.setting_appearance_reset_title)) },
-                        supportingContent = { Text(stringResource(R.string.setting_appearance_reset_desc)) },
-                    )
-                }
-            }
-
-            item {
-                CardGroup(
-                    title = { Text(stringResource(R.string.setting_page_message_display_settings)) },
-                ) {
-                    switchItem(
-                        checked = displaySetting.showUserAvatar,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(showUserAvatar = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_user_avatar_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_user_avatar_title)) },
-                    )
-                    switchItem(
-                        checked = displaySetting.showAssistantBubble,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(showAssistantBubble = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_title)) },
-                    )
-                    if (displaySetting.showAssistantBubble) {
-                        switchItem(
-                            checked = displaySetting.splitAssistantBubbleByParagraph,
-                            onCheckedChange = {
-                                updateDisplaySetting(displaySetting.copy(splitAssistantBubbleByParagraph = it))
-                            },
-                            supportingContent = { Text(stringResource(R.string.setting_display_page_split_assistant_bubble_desc)) },
-                            headlineContent = { Text(stringResource(R.string.setting_display_page_split_assistant_bubble_title)) },
-                        )
-                    }
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_bubble_opacity_title)) },
-                        trailingContent = { CardGroupValue("${(displaySetting.bubbleOpacity * 100).roundToInt()}%") },
-                    ) {
-                        Slider(
-                            value = displaySetting.bubbleOpacity,
-                            onValueChange = {
-                                updateDisplaySetting(displaySetting.copy(bubbleOpacity = it))
-                            },
-                            valueRange = 0.1f..1.0f,
-                            steps = 8,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-
-            item {
-                CardGroup {
-                    switchItem(
-                        checked = displaySetting.showModelIcon,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(showModelIcon = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_chat_list_model_icon_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_chat_list_model_icon_title)) },
-                    )
-                    switchItem(
-                        checked = displaySetting.showModelName,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(showModelName = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_model_name_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_model_name_title)) },
-                    )
-                    switchItem(
-                        checked = displaySetting.showDateTimeInMessage,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(showDateTimeInMessage = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_datetime_in_message_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_datetime_in_message_title)) },
-                    )
-                    switchItem(
-                        checked = displaySetting.showTokenUsage,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(showTokenUsage = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_token_usage_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_token_usage_title)) },
-                    )
-                }
-            }
-
-            item {
-                CardGroup {
-                    switchItem(
-                        checked = displaySetting.showThinkingContent,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(showThinkingContent = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_thinking_content_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_thinking_content_title)) },
-                    )
-                    switchItem(
-                        checked = displaySetting.autoCloseThinking,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(autoCloseThinking = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_auto_collapse_thinking_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_auto_collapse_thinking_title)) },
-                    )
-                    switchItem(
-                        checked = displaySetting.enableLatexRendering,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(enableLatexRendering = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_enable_latex_rendering_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_enable_latex_rendering_title)) },
-                    )
-                    switchItem(
-                        checked = displaySetting.enableQuoteHighlight,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(enableQuoteHighlight = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_enable_quote_highlight_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_enable_quote_highlight_title)) },
-                    )
-                }
-            }
-
-            item {
-                CardGroup {
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_chat_font_family_title)) },
-                    ) {
-                        ConnectedChoiceButtons(
-                            options = ChatFontFamily.entries,
-                            selected = displaySetting.chatFontFamily,
-                            onSelect = { family ->
-                                if (family == ChatFontFamily.CUSTOM && displaySetting.chatCustomFontPath.isBlank()) {
-                                    fontPickerLauncher.launch(CustomFontMimeTypesUI)
-                                } else {
-                                    updateDisplaySetting(displaySetting.copy(chatFontFamily = family))
-                                }
-                            },
-                            minHeight = 64.dp,
-                        ) { family, _ ->
-                            // 每个按钮用对应的字体写一个样字
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "Aa",
-                                    fontFamily = family.toFontFamilyUI(chatFontFamily),
-                                    style = MaterialTheme.typography.titleMedium,
+                            }
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_corner_title)) },
+                                supportingContent = { Text(stringResource(R.string.setting_appearance_corner_desc)) },
+                                trailingContent = { CardGroupValue("${(appearance.cornerScale * 100).roundToInt()}%") },
+                            ) {
+                                AppearanceSlider(
+                                    value = appearance.cornerScale,
+                                    onValueChange = { value -> updateAppearance { it.copy(cornerScale = value) } },
+                                    valueRange = CORNER_SCALE_RANGE,
+                                    steps = 19,
                                 )
-                                Text(
-                                    text = family.labelUI(),
-                                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 11.sp),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall,
+                                CornerSample()
+                            }
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_contrast_title)) },
+                                supportingContent = { Text(stringResource(R.string.setting_appearance_contrast_desc)) },
+                                trailingContent = { CardGroupValue("${(appearance.contrastLevel * 100).roundToInt()}%") },
+                            ) {
+                                AppearanceSlider(
+                                    value = appearance.contrastLevel,
+                                    onValueChange = { value -> updateAppearance { it.copy(contrastLevel = value) } },
+                                    valueRange = 0f..1f,
+                                    // 0/10/…/100 十档，20% 的差别在描边上看得出来
+                                    steps = 9,
+                                )
+                                // 滑块下面就地放一份样品：不用离开这一屏，「拖动 → 颜色变」是同一眼的事
+                                ContrastSample()
+                            }
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_list_style_title)) },
+                                supportingContent = { Text(stringResource(R.string.setting_appearance_list_style_desc)) },
+                            ) {
+                                ConnectedChoiceButtons(
+                                    options = ListItemStyle.entries,
+                                    selected = appearance.listStyle,
+                                    onSelect = { style -> updateAppearance { it.copy(listStyle = style) } },
+                                ) { option, selected ->
+                                    ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
+                                }
+                            }
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_avatar_shape_title)) },
+                                supportingContent = { Text(stringResource(R.string.setting_appearance_avatar_shape_desc)) },
+                            ) {
+                                ConnectedChoiceButtons(
+                                    options = AvatarShapeOption.entries,
+                                    selected = appearance.avatarShape,
+                                    onSelect = { shape -> updateAppearance { it.copy(avatarShape = shape) } },
+                                ) { option, selected ->
+                                    ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        CardGroup(
+                            title = { Text(stringResource(R.string.setting_appearance_motion_section)) },
+                        ) {
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_motion_title)) },
+                                supportingContent = { Text(stringResource(R.string.setting_appearance_motion_desc)) },
+                                trailingContent = { CardGroupValue("${(appearance.motionScale * 100).roundToInt()}%") },
+                            ) {
+                                AppearanceSlider(
+                                    value = appearance.motionScale,
+                                    onValueChange = { value -> updateAppearance { it.copy(motionScale = value) } },
+                                    valueRange = 0f..1f,
+                                    steps = 3,
+                                )
+                            }
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_haptics_title)) },
+                                supportingContent = { Text(stringResource(R.string.setting_appearance_haptics_desc)) },
+                            ) {
+                                ConnectedChoiceButtons(
+                                    options = HapticsLevel.entries,
+                                    selected = appearance.hapticsLevel,
+                                    onSelect = { level ->
+                                        previewHaptics(level)
+                                        updateAppearance { it.copy(hapticsLevel = level) }
+                                    },
+                                ) { option, selected ->
+                                    ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
+                                }
+                            }
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_haptics_test_title)) },
+                                supportingContent = { Text(stringResource(appearance.hapticsLevel.testDesc())) },
+                            ) {
+                                // 走的是和普通点击一样的 AppearanceHaptics.probe()，不是另开一个 Vibrator：
+                                // 按下去有反应，说明整个档位链路是通的
+                                GlassFilledTonalButton(onClick = { scope.launch { hapticsProbe.probe() } }) {
+                                    Text(stringResource(R.string.setting_appearance_haptics_test_action))
+                                }
+                            }
+                            switchItem(
+                                checked = appearance.tabularNumbers,
+                                onCheckedChange = { enabled -> updateAppearance { it.copy(tabularNumbers = enabled) } },
+                                supportingContent = { Text(stringResource(R.string.setting_appearance_tabular_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_tabular_title)) },
+                            )
+                        }
+                    }
+
+                    // Визуальный язык: единственная настройка, которая говорит, почему всё
+                    // остальное на этой странице выглядит именно так. Стоит прямо над стеклом,
+                    // потому что стекло — часть одного из языков, а не отдельная подсистема.
+                    item {
+                        CardGroup(
+                            title = { Text(stringResource(R.string.setting_appearance_language_section)) },
+                        ) {
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_language_title)) },
+                                supportingContent = { Text(stringResource(R.string.setting_appearance_language_desc)) },
+                            ) {
+                                ConnectedChoiceButtons(
+                                    options = DesignLanguage.entries,
+                                    selected = appearance.designLanguage,
+                                    onSelect = { language ->
+                                        // Единственное место, где применяется профиль: язык
+                                        // дописывает только те поля, что ещё равны дефолту,
+                                        // а всё, что пользователь менял руками, остаётся.
+                                        updateAppearance { it.withProfileOf(language) }
+                                    },
+                                    minHeight = 96.dp,
+                                ) { language, _ ->
+                                    LanguageOption(
+                                        appearance = appearance,
+                                        language = language,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        CardGroup(
+                            title = { Text(stringResource(R.string.setting_appearance_glass_section)) },
+                        ) {
+                            if (appearance.designLanguage.supportsGlass) {
+                                formItem(
+                                    headlineContent = { Text(stringResource(R.string.setting_appearance_glass_scope_title)) },
+                                    supportingContent = { Text(stringResource(R.string.setting_appearance_glass_scope_desc)) },
+                                    trailingContent = { CardGroupValue(appearance.glassScope.labelUI()) },
+                                ) {
+                                    ConnectedChoiceButtons(
+                                        options = GlassScope.entries,
+                                        selected = appearance.glassScope,
+                                        onSelect = { scope -> updateAppearance { it.copy(glassScope = scope) } },
+                                        minHeight = 56.dp,
+                                    ) { option, selected ->
+                                        // Короткие подписи: в узком контейнере четыре кнопки
+                                        // не вмещают «Поверхности» ни на 14sp, ни на 11sp
+                                        ConnectedChoiceLabel(text = option.shortLabelUI(), selected = selected)
+                                    }
+                                }
+                                formItem(
+                                    headlineContent = { Text(stringResource(R.string.setting_appearance_glass_title)) },
+                                    supportingContent = { Text(stringResource(R.string.setting_appearance_glass_desc)) },
+                                    trailingContent = {
+                                        CardGroupValue(
+                                            if (appearance.glassLevel <= 0) {
+                                                stringResource(R.string.setting_appearance_glass_off)
+                                            } else {
+                                                "${appearance.glassLevel} / ${GLASS_LEVEL_RANGE.last}"
+                                            }
+                                        )
+                                    },
+                                ) {
+                                    AppearanceSlider(
+                                        value = appearance.glassLevel.toFloat(),
+                                        onValueChange = { value ->
+                                            // 和 normalized() 同一套取整规则，滑块停在哪档就存哪档
+                                            val level = glassLevelFromSlider(value)
+                                            if (level != appearance.glassLevel) {
+                                                updateAppearance { it.copy(glassLevel = level) }
+                                            }
+                                        },
+                                        valueRange = GLASS_LEVEL_RANGE.first.toFloat()..GLASS_LEVEL_RANGE.last.toFloat(),
+                                        steps = 2,
+                                    )
+                                }
+                            } else {
+                                // Одна строка вместо мёртвых контролов: у языка без стекла
+                                // эти два ползунка всё равно ничего не нарисуют.
+                                item(
+                                    headlineContent = { Text(stringResource(R.string.setting_appearance_glass_unsupported_title)) },
+                                    supportingContent = { Text(stringResource(R.string.setting_appearance_glass_unsupported_desc)) },
                                 )
                             }
                         }
                     }
-                    item(
-                        onClick = { fontPickerLauncher.launch(CustomFontMimeTypesUI) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_custom_font_title)) },
-                        supportingContent = {
-                            Text(
-                                if (displaySetting.chatCustomFontName.isNotBlank()) {
-                                    displaySetting.chatCustomFontName
-                                } else {
-                                    stringResource(R.string.setting_display_page_custom_font_not_imported)
+
+                    item {
+                        CardGroup(
+                            title = { Text(stringResource(R.string.setting_appearance_font_section)) },
+                        ) {
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_font_title)) },
+                                supportingContent = { Text(stringResource(R.string.setting_appearance_font_desc)) },
+                            ) {
+                                ConnectedChoiceButtons(
+                                    options = InterfaceFont.entries,
+                                    selected = appearance.interfaceFont,
+                                    onSelect = { font -> updateAppearance { it.copy(interfaceFont = font) } },
+                                    minHeight = 56.dp,
+                                ) { option, selected ->
+                                    ConnectedChoiceLabel(text = option.labelUI(), selected = selected)
                                 }
+                            }
+                        }
+                    }
+
+                    item {
+                        CardGroup {
+                            item(
+                                onClick = { updateAppearance { AppearanceSetting.DEFAULT } },
+                                headlineContent = { Text(stringResource(R.string.setting_appearance_reset_title)) },
+                                supportingContent = { Text(stringResource(R.string.setting_appearance_reset_desc)) },
                             )
-                        },
-                        trailingContent = {
-                            Row {
-                                IconButton(
-                                    onClick = { fontPickerLauncher.launch(CustomFontMimeTypesUI) }
-                                ) {
-                                    Icon(
-                                        HugeIcons.FileImport,
-                                        contentDescription = stringResource(
-                                            R.string.setting_display_page_custom_font_import
-                                        )
-                                    )
-                                }
-                                if (displaySetting.chatCustomFontPath.isNotBlank()) {
-                                    IconButton(
-                                        onClick = {
-                                            deleteCustomChatFontInternal(context, displaySetting.chatCustomFontPath)
-                                            updateDisplaySetting(
-                                                displaySetting.copy(
-                                                    chatFontFamily = ChatFontFamily.DEFAULT,
-                                                    chatCustomFontPath = "",
-                                                    chatCustomFontName = "",
-                                                )
-                                            )
+                        }
+                    }
+
+                    item {
+                        CardGroup(
+                            title = { Text(stringResource(R.string.setting_page_message_display_settings)) },
+                        ) {
+                            switchItem(
+                                checked = displaySetting.showUserAvatar,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(showUserAvatar = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_show_user_avatar_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_show_user_avatar_title)) },
+                            )
+                            switchItem(
+                                checked = displaySetting.showAssistantBubble,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(showAssistantBubble = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_title)) },
+                            )
+                            if (displaySetting.showAssistantBubble) {
+                                switchItem(
+                                    checked = displaySetting.splitAssistantBubbleByParagraph,
+                                    onCheckedChange = {
+                                        updateDisplaySetting(displaySetting.copy(splitAssistantBubbleByParagraph = it))
+                                    },
+                                    supportingContent = { Text(stringResource(R.string.setting_display_page_split_assistant_bubble_desc)) },
+                                    headlineContent = { Text(stringResource(R.string.setting_display_page_split_assistant_bubble_title)) },
+                                )
+                            }
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_bubble_opacity_title)) },
+                                trailingContent = { CardGroupValue("${(displaySetting.bubbleOpacity * 100).roundToInt()}%") },
+                            ) {
+                                AppearanceSlider(
+                                    value = displaySetting.bubbleOpacity,
+                                    onValueChange = {
+                                        updateDisplaySetting(displaySetting.copy(bubbleOpacity = it))
+                                    },
+                                    valueRange = 0.1f..1.0f,
+                                    steps = 8,
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        CardGroup {
+                            switchItem(
+                                checked = displaySetting.showModelIcon,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(showModelIcon = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_chat_list_model_icon_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_chat_list_model_icon_title)) },
+                            )
+                            switchItem(
+                                checked = displaySetting.showModelName,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(showModelName = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_show_model_name_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_show_model_name_title)) },
+                            )
+                            switchItem(
+                                checked = displaySetting.showDateTimeInMessage,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(showDateTimeInMessage = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_show_datetime_in_message_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_show_datetime_in_message_title)) },
+                            )
+                            switchItem(
+                                checked = displaySetting.showTokenUsage,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(showTokenUsage = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_show_token_usage_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_show_token_usage_title)) },
+                            )
+                        }
+                    }
+
+                    item {
+                        CardGroup {
+                            switchItem(
+                                checked = displaySetting.showThinkingContent,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(showThinkingContent = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_show_thinking_content_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_show_thinking_content_title)) },
+                            )
+                            switchItem(
+                                checked = displaySetting.autoCloseThinking,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(autoCloseThinking = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_auto_collapse_thinking_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_auto_collapse_thinking_title)) },
+                            )
+                            switchItem(
+                                checked = displaySetting.enableLatexRendering,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(enableLatexRendering = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_enable_latex_rendering_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_enable_latex_rendering_title)) },
+                            )
+                            switchItem(
+                                checked = displaySetting.enableQuoteHighlight,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(enableQuoteHighlight = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_enable_quote_highlight_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_enable_quote_highlight_title)) },
+                            )
+                        }
+                    }
+
+                    item {
+                        CardGroup {
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_chat_font_family_title)) },
+                            ) {
+                                ConnectedChoiceButtons(
+                                    options = ChatFontFamily.entries,
+                                    selected = displaySetting.chatFontFamily,
+                                    onSelect = { family ->
+                                        if (family == ChatFontFamily.CUSTOM && displaySetting.chatCustomFontPath.isBlank()) {
+                                            fontPickerLauncher.launch(CustomFontMimeTypesUI)
+                                        } else {
+                                            updateDisplaySetting(displaySetting.copy(chatFontFamily = family))
                                         }
-                                    ) {
-                                        Icon(
-                                            HugeIcons.Delete02,
-                                            contentDescription = stringResource(
-                                                R.string.setting_display_page_custom_font_remove
-                                            )
+                                    },
+                                    minHeight = 64.dp,
+                                ) { family, _ ->
+                                    // 每个按钮用对应的字体写一个样字
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = "Aa",
+                                            fontFamily = family.toFontFamilyUI(chatFontFamily),
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        Text(
+                                            text = family.labelUI(),
+                                            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 11.sp),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelSmall,
                                         )
                                     }
                                 }
                             }
-                        }
-                    )
-                    formItem(
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_font_size_title)) },
-                        trailingContent = { CardGroupValue("${(displaySetting.fontSizeRatio * 100).toInt()}%") },
-                    ) {
-                        Slider(
-                            value = displaySetting.fontSizeRatio,
-                            onValueChange = {
-                                updateDisplaySetting(displaySetting.copy(fontSizeRatio = it))
-                            },
-                            valueRange = 0.5f..2f,
-                            steps = 11,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        // 预览放在凹下去的底色里，和设置项本身区分开
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                        ) {
-                            MarkdownBlock(
-                                content = stringResource(R.string.setting_display_page_font_size_preview),
-                                modifier = Modifier.padding(12.dp),
-                                style = LocalTextStyle.current.copy(
-                                    fontSize = LocalTextStyle.current.fontSize * displaySetting.fontSizeRatio,
-                                    lineHeight = LocalTextStyle.current.lineHeight * displaySetting.fontSizeRatio,
-                                    fontFamily = chatFontFamily
+                            item(
+                                onClick = { fontPickerLauncher.launch(CustomFontMimeTypesUI) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_custom_font_title)) },
+                                supportingContent = {
+                                    Text(
+                                        if (displaySetting.chatCustomFontName.isNotBlank()) {
+                                            displaySetting.chatCustomFontName
+                                        } else {
+                                            stringResource(R.string.setting_display_page_custom_font_not_imported)
+                                        }
+                                    )
+                                },
+                                trailingContent = {
+                                    Row {
+                                        IconButton(
+                                            onClick = { fontPickerLauncher.launch(CustomFontMimeTypesUI) }
+                                        ) {
+                                            Icon(
+                                                HugeIcons.FileImport,
+                                                contentDescription = stringResource(
+                                                    R.string.setting_display_page_custom_font_import
+                                                )
+                                            )
+                                        }
+                                        if (displaySetting.chatCustomFontPath.isNotBlank()) {
+                                            IconButton(
+                                                onClick = {
+                                                    deleteCustomChatFontInternal(context, displaySetting.chatCustomFontPath)
+                                                    updateDisplaySetting(
+                                                        displaySetting.copy(
+                                                            chatFontFamily = ChatFontFamily.DEFAULT,
+                                                            chatCustomFontPath = "",
+                                                            chatCustomFontName = "",
+                                                        )
+                                                    )
+                                                }
+                                            ) {
+                                                Icon(
+                                                    HugeIcons.Delete02,
+                                                    contentDescription = stringResource(
+                                                        R.string.setting_display_page_custom_font_remove
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                            formItem(
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_font_size_title)) },
+                                trailingContent = { CardGroupValue("${(displaySetting.fontSizeRatio * 100).toInt()}%") },
+                            ) {
+                                AppearanceSlider(
+                                    value = displaySetting.fontSizeRatio,
+                                    onValueChange = {
+                                        updateDisplaySetting(displaySetting.copy(fontSizeRatio = it))
+                                    },
+                                    valueRange = 0.5f..2f,
+                                    steps = 11,
                                 )
+                                // 预览放在凹下去的底色里，和设置项本身区分开
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.large,
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                ) {
+                                    MarkdownBlock(
+                                        content = stringResource(R.string.setting_display_page_font_size_preview),
+                                        modifier = Modifier.padding(12.dp),
+                                        style = LocalTextStyle.current.copy(
+                                            fontSize = LocalTextStyle.current.fontSize * displaySetting.fontSizeRatio,
+                                            lineHeight = LocalTextStyle.current.lineHeight * displaySetting.fontSizeRatio,
+                                            fontFamily = chatFontFamily
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        CardGroup(
+                            title = { Text(stringResource(R.string.setting_page_code_display_settings)) },
+                        ) {
+                            switchItem(
+                                checked = displaySetting.codeBlockAutoWrap,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(codeBlockAutoWrap = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_title)) },
+                            )
+                            switchItem(
+                                checked = displaySetting.codeBlockAutoCollapse,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(codeBlockAutoCollapse = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_collapse_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_collapse_title)) },
+                            )
+                            switchItem(
+                                checked = displaySetting.showLineNumbers,
+                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(showLineNumbers = it)) },
+                                supportingContent = { Text(stringResource(R.string.setting_display_page_show_line_numbers_desc)) },
+                                headlineContent = { Text(stringResource(R.string.setting_display_page_show_line_numbers_title)) },
                             )
                         }
                     }
-                }
-            }
-
-            item {
-                CardGroup(
-                    title = { Text(stringResource(R.string.setting_page_code_display_settings)) },
-                ) {
-                    switchItem(
-                        checked = displaySetting.codeBlockAutoWrap,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(codeBlockAutoWrap = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_wrap_title)) },
-                    )
-                    switchItem(
-                        checked = displaySetting.codeBlockAutoCollapse,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(codeBlockAutoCollapse = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_collapse_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_code_block_auto_collapse_title)) },
-                    )
-                    switchItem(
-                        checked = displaySetting.showLineNumbers,
-                        onCheckedChange = { updateDisplaySetting(displaySetting.copy(showLineNumbers = it)) },
-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_line_numbers_desc)) },
-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_line_numbers_title)) },
-                    )
                 }
             }
         }
@@ -645,6 +744,33 @@ private fun GlassScope.labelUI(): String = stringResource(
         GlassScope.BARS -> R.string.setting_appearance_glass_scope_bars
         GlassScope.SURFACES -> R.string.setting_appearance_glass_scope_surfaces
         GlassScope.FULL -> R.string.setting_appearance_glass_scope_full
+    }
+)
+
+/**
+ * Та же подпись, но для сегментированной кнопки.
+ *
+ * Четыре кнопки в одну строку дают ~63dp на невыбранную: «Поверхности» не влезает
+ * ни на 14sp, ни на 11sp, и получается «Повер…». Полное слово остаётся в `trailingContent`
+ * у заголовка — там места хватает.
+ */
+@Composable
+private fun GlassScope.shortLabelUI(): String = stringResource(
+    when (this) {
+        GlassScope.OFF -> R.string.setting_appearance_glass_scope_off_short
+        GlassScope.BARS -> R.string.setting_appearance_glass_scope_bars_short
+        GlassScope.SURFACES -> R.string.setting_appearance_glass_scope_surfaces_short
+        GlassScope.FULL -> R.string.setting_appearance_glass_scope_full_short
+    }
+)
+
+/** Liquid Glass — имя собственное, не переводим */
+@Composable
+private fun DesignLanguage.labelUI(): String = stringResource(
+    when (this) {
+        DesignLanguage.MATERIAL3 -> R.string.setting_appearance_language_material3
+        DesignLanguage.LIQUID_GLASS -> R.string.setting_appearance_language_liquid_glass
+        DesignLanguage.MINIMAL -> R.string.setting_appearance_language_minimal
     }
 )
 
@@ -762,6 +888,132 @@ private fun CornerSample() {
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+/**
+ * Слайдер настройки в виде обычного M3-слайдера.
+ *
+ * Почему не просто `Slider(value = …)`: Material 3 1.5 рисует «экспрессивную» ручку
+ * 4×44dp и оставляет между дорожкой и ручкой зазор `ThumbTrackGapSize` = 6dp
+ * (`Slider.kt`, `TrackImpl` → `endGap = thumbWidth / 2 + gap`). На максимальном значении
+ * это читается как отдельная вертикальная палочка, торчащая справа от дорожки, —
+ * ползунок не лежит НА дорожке, а стоит рядом.
+ *
+ * Здесь возвращается привычный вид: дорожка 16dp, круглая ручка 20dp, зазор нулевой,
+ * ручка по центру своего значения. Ручка — из `SliderDefaults.Thumb`, так что цвета
+ * и состояния (нажатие/фокус/disabled) остаются темой, а не нашими константами.
+ */
+@Composable
+private fun AppearanceSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+) {
+    // Тот же state-based API, что использует сам M3 в перегрузке с `value`:
+    // состояние переживает перетаскивание, а `state.value = value` держит его
+    // синхронным с настройкой, когда значение меняется снаружи (профиль языка, сброс)
+    val state = remember(steps, valueRange) {
+        SliderState(value = value, steps = steps, trackRange = valueRange)
+    }
+    state.value = value
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Slider(
+        state = state,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        interactionSource = interactionSource,
+        thumb = {
+            SliderDefaults.Thumb(
+                interactionSource = interactionSource,
+                thumbSize = DpSize(20.dp, 20.dp),
+            )
+        },
+        track = { sliderState ->
+            SliderDefaults.Track(
+                sliderState = sliderState,
+                // именно этот зазор и рисовал «палочку вне дорожки»
+                thumbTrackGapSize = 0.dp,
+            )
+        },
+    )
+}
+
+/**
+ * Пункт выбора языка: маленькая карточка, нарисованная настоящим рендерером этого языка,
+ * и подпись под ней. Превью — не картинка: `DesignSurface` берёт поверхность из
+ * `DesignTokens.of(appearance.withProfileOf(language))`, то есть ровно из того,
+ * что получится после нажатия.
+ */
+@Composable
+private fun LanguageOption(
+    appearance: AppearanceSetting,
+    language: DesignLanguage,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        LanguagePreview(appearance = appearance, language = language)
+        Text(
+            text = language.labelUI(),
+            style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center,
+            // «Liquid Glass» в узкую кнопку одной строкой не влезает: пусть переносится
+            // на вторую, но не мельче 11sp
+            autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 13.sp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LanguagePreview(appearance: AppearanceSetting, language: DesignLanguage) {
+    // Профиль дописывает только те поля, что ещё равны дефолту, поэтому превью честное:
+    // показывает и рекомендации языка, и то, что пользователь уже поправил руками
+    val previewAppearance = remember(appearance, language) { appearance.withProfileOf(language) }
+    val previewDesign = remember(previewAppearance) { DesignTokens.of(previewAppearance) }
+    val shape = MaterialTheme.shapes.medium
+    val spec = remember(shape) {
+        SurfaceSpec(kind = SurfaceKind.CARD, shape = shape, tone = SurfaceTone.Low, edges = true)
+    }
+
+    CompositionLocalProvider(LocalDesign provides previewDesign) {
+        DesignSurface(
+            spec = spec,
+            modifier = Modifier.size(width = 64.dp, height = 34.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                // Две «строки текста»: на них видно и материал, и скругления языка
+                Box(
+                    Modifier
+                        .fillMaxWidth(0.7f)
+                        .height(3.dp)
+                        .background(
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                            CircleShape,
+                        )
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
+                            CircleShape,
+                        )
+                )
+            }
         }
     }
 }

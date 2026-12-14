@@ -67,7 +67,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,8 +83,6 @@ import me.rerere.rikkahub.ui.theme.scaledCornerShape
 import me.rerere.ui.toast.ToastType
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import me.rerere.ai.provider.BuiltInTools
 import me.rerere.ai.provider.Modality
 import me.rerere.ai.provider.Model
@@ -789,7 +786,6 @@ private fun AddModelButton(
     val dialogState = useEditState<Model> {
         onAddModel(it.copy(displayName = it.displayName.trim()))
     }
-    val scope = rememberCoroutineScope()
 
     Row(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -851,20 +847,16 @@ private fun AddModelButton(
 
     if (dialogState.isEditing) {
         dialogState.currentState?.let { modelState ->
-            val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
             GlassModalBottomSheet(
                 onDismissRequest = {
                     dialogState.dismiss()
                 },
-                sheetState = sheetState,
+                useOverlayHost = true,
                 sheetGesturesEnabled = false,
                 dragHandle = {
                     IconButton(
                         onClick = {
-                            scope.launch {
-                                sheetState.hide()
-                                dialogState.dismiss()
-                            }
+                            dialogState.dismiss()
                         }
                     ) {
                         Icon(HugeIcons.ArrowDown01, null)
@@ -1311,18 +1303,16 @@ private fun ModelCard(
     val dialogState = useEditState<Model> {
         onEdit(it.copy(displayName = it.displayName.trim()))
     }
-    val scope = rememberCoroutineScope()
     var showDeleteDialog by remember { mutableStateOf(false) }
 
 
     if (dialogState.isEditing) {
         dialogState.currentState?.let { editingModel ->
-            val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
             GlassModalBottomSheet(
                 onDismissRequest = {
                     dialogState.dismiss()
                 },
-                sheetState = sheetState,
+                useOverlayHost = true,
                 sheetGesturesEnabled = false,
                 dragHandle = null,
             ) {
@@ -1339,10 +1329,7 @@ private fun ModelCard(
                     ) {
                         IconButton(
                             onClick = {
-                                scope.launch {
-                                    sheetState.hide()
-                                    dialogState.dismiss()
-                                }
+                                dialogState.dismiss()
                             },
                             modifier = Modifier.align(Alignment.CenterStart)
                         ) {

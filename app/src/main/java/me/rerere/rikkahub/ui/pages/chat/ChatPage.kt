@@ -89,12 +89,15 @@ import me.rerere.rikkahub.ui.components.ai.SearchMode
 import me.rerere.rikkahub.ui.components.ai.completion.WorkspaceCompletionProvider
 import me.rerere.rikkahub.ui.components.ai.rememberChatAttachmentPickerActions
 import me.rerere.rikkahub.ui.components.glass.GlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.glassChromeSource
+import me.rerere.rikkahub.ui.components.glass.glassPageSource
 import me.rerere.rikkahub.ui.components.glass.glassSamplingLayerBudget
-import me.rerere.rikkahub.ui.components.glass.glassSource
-import me.rerere.rikkahub.ui.components.glass.isLiquidGlassSupported
-import me.rerere.rikkahub.ui.components.glass.rememberGlassBackdrop
 import me.rerere.rikkahub.ui.components.glass.rememberGlassPolicy
+import me.rerere.rikkahub.ui.components.glass.rememberPageGlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.rememberSceneBackdrop
 import me.rerere.rikkahub.ui.components.glass.LocalGlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.LocalPageGlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.LocalSceneBackdrop
 import me.rerere.rikkahub.ui.components.ui.GlassConfirmDialog
 import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -291,19 +294,29 @@ private fun ChatPageContent(
     val selectionState = rememberChatSelectionState()
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val hazeState = rememberHazeState()
-    // 液滴玻璃的背景快照：整页背景 + 消息列表录一次，漂浮层（输入框、顶部胶囊）拿它做折射
-    val glassBackdrop = rememberGlassBackdrop()
     val appearance = LocalAppearance.current
     val glassPolicy = rememberGlassPolicy()
+    // Два снапшота сцены (спека §4.7):
+    //   page   — только фон страницы: под карточками и кнопками, которые лежат в контенте;
+    //   chrome — фон + прокручиваемый контент: под капсулами и панелью ввода.
+    // Гейт по API/шейдеру живёт внутри rememberSceneBackdrop: при glassLevel = 0, выключенном
+    // scope или API < 33 оба поля null, и в дереве нет ни одного layerBackdrop.
+    val scene = rememberSceneBackdrop(
+        page = glassPolicy.recordingPageSnapshot,
+        chrome = glassPolicy.recordingSnapshot,
+    )
+    // Хром действительно записывается: тогда haze — вторая полная запись кадра, он не нужен.
+    // isLiquidGlassSupported здесь больше не проверяется руками: снапшот уже учитывает и версию,
+    // и то, скомпилировался ли шейдер.
+    val chromeRecorded = scene.chrome != null
     // 玻璃的采样配额：顶栏两个胶囊 + 输入面板就是三层，再多也不可能有（只有 BAR 会采样）。
     // Ключ здесь — ёмкость, а не scope: у BARS/SURFACES/FULL она одинаковая, а по enum
     // бюджет пересоздавался на каждое переключение области и все слоты страницы
     // перезахватывались заново (LocalGlassLayerBudget менял значение → все стеклянные узлы).
     val glassCapacity = glassSamplingLayerBudget(appearance.glassScope)
     val glassLayerBudget = remember(glassCapacity) { GlassLayerBudget(glassCapacity) }
-    // 只有真的会走 backdrop 折射时才挂 layerBackdrop：不挂时少一整屏的离屏图层，
-    // 玻璃关掉（0 级 / scope = OFF）或者系统版本不够时，开销和改动前一模一样
-    val glassActive = isLiquidGlassSupported && glassPolicy.recordingSnapshot
+    // Вторая квота — карточки/кнопки: проход размером с карточку, а не с экран (см. GlassPolicy.kt)
+    val pageLayerBudget = rememberPageGlassLayerBudget(glassPolicy)
     var showFilesSheet by remember { mutableStateOf(false) }
     val attachmentPickerActions = rememberChatAttachmentPickerActions(
         inputState = inputState,
@@ -348,8 +361,10 @@ private fun ChatPageContent(
         modifier = Modifier.fillMaxSize()
     ) {
         CompositionLocalProvider(
-            LocalLiquidGlassBackdrop provides glassBackdrop,
+            LocalLiquidGlassBackdrop provides scene.chrome,
+            LocalSceneBackdrop provides scene,
             LocalGlassLayerBudget provides glassLayerBudget,
+            LocalPageGlassLayerBudget provides pageLayerBudget,
         ) {
             Scaffold(
                 topBar = {
@@ -452,7 +467,10 @@ private fun ChatPageContent(
                 },
                 containerColor = Color.Transparent,
             ) { innerPadding ->
-                // 玻璃取样层：整页背景 + 消息列表。
+                // Два取样-слоя, вложенных друг в друга:
+                //   chrome (внешний) — фон + список: под капсулами и панелью ввода;
+                //   page  (внутренний) — ТОЛЬКО компонент фона: под карточками и кнопками,
+                //                        которые лежат в списке и не должны видеть сами себя.
                 // Scaffold 的 bottomBar / topBar 是更高 zIndex 的独立图层，画在这层之后，
                 // 所以输入框和顶部胶囊采到的就是「真的从玻璃下面滚过去的内容」，而不是一块纯色。
                 // 快照里绝不能包含玻璃层自己，否则就是自己采样自己——输入框因此留在 Scaffold 槽位里。
@@ -462,16 +480,24 @@ private fun ChatPageContent(
                         // 两种取样层互斥：玻璃走层快照，没开玻璃（或系统太老）才走 haze，
                         // 不要同时录两遍整页内容
                         .then(
-                            if (glassActive) {
-                                Modifier.glassSource(glassBackdrop)
+                            if (chromeRecorded) {
+                                Modifier.glassChromeSource(scene)
                             } else {
                                 Modifier.hazeSource(hazeState)
                             }
                         ),
                 ) {
-                    AssistantBackground(setting = setting, modifier = Modifier.fillMaxSize())
+                    // Внутренний слой: в него попадает только фон. AssistantBackground не знает
+                    // ни про снапшоты, ни про стекло — запись включает вызывающий (это его дерево).
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .glassPageSource(scene),
+                    ) {
+                        AssistantBackground(setting = setting, modifier = Modifier.fillMaxSize())
+                    }
                     ChatList(
-                        hazeSourceEnabled = !glassActive,
+                        hazeSourceEnabled = !chromeRecorded,
                         innerPadding = innerPadding,
                         conversation = conversation,
                         state = chatListState,

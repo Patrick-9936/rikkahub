@@ -27,13 +27,10 @@ import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
 import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Edit03
 import me.rerere.hugeicons.stroke.LookTop
@@ -72,18 +68,21 @@ fun AssistantPicker(
         label = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                // 文本必须自己吃掉剩余宽度：否则按固有宽度测量，会占满整行，
+                // 只给右侧头像剩下几个 dp，头像被压成一条竖条
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = state.currentAssistant.name.ifEmpty { defaultAssistantName },
+                    modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(Modifier.weight(1f))
-
                 UIAvatar(
                     name = state.currentAssistant.name.ifEmpty { defaultAssistantName },
                     value = state.currentAssistant.avatar,
+                    modifier = Modifier.size(24.dp),
                     onClick = onClickSetting
                 )
             }
@@ -117,8 +116,6 @@ private fun AssistantPickerSheet(
     onAssistantSelected: (Assistant) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-    val scope = rememberCoroutineScope()
     val policy = rememberPanelPolicy()
     val defaultAssistantName = stringResource(R.string.assistant_page_default_assistant)
 
@@ -138,7 +135,7 @@ private fun AssistantPickerSheet(
 
     GlassModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        useOverlayHost = true,
     ) {
         Column(
             modifier = Modifier
@@ -199,11 +196,8 @@ private fun AssistantPickerSheet(
                             assistant = assistant,
                             defaultAssistantName = defaultAssistantName,
                             onEdit = {
-                                scope.launch {
-                                    sheetState.hide()
-                                    onDismiss()
-                                    navController.navigate(Screen.AssistantDetail(assistant.id.toString()))
-                                }
+                                onDismiss()
+                                navController.navigate(Screen.AssistantDetail(assistant.id.toString()))
                             }
                         )
                     }

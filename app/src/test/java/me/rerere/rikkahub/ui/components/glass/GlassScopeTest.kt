@@ -158,6 +158,20 @@ class GlassScopeTest {
     }
 
     @Test
+    fun `page snapshot is recorded only when a card can sample it`() {
+        // Второй снапшот нужен только тем поверхностям, что лежат В контенте (карточки/кнопки).
+        // BARS их не включает — лишний полноэкранный слой не заводим.
+        assertFalse(GlassPolicy(GlassScope.BARS, level = 3).recordingPageSnapshot)
+        assertTrue(GlassPolicy(GlassScope.SURFACES, level = 1).recordingPageSnapshot)
+        assertTrue(GlassPolicy(GlassScope.FULL, level = 1).recordingPageSnapshot)
+        // 0 级 и выключенный scope: ни одного лишнего слоя, как и до всей этой затеи
+        assertFalse(GlassPolicy(GlassScope.SURFACES, level = 0).recordingPageSnapshot)
+        assertFalse(GlassPolicy(GlassScope.OFF, level = 3).recordingPageSnapshot)
+        // Две квоты не пересекаются: у маленьких поверхностей своя, и она больше
+        assertTrue(MAX_PAGE_GLASS_SAMPLING_LAYERS > MAX_GLASS_SAMPLING_LAYERS)
+    }
+
+    @Test
     fun `policy resolves colors for every target`() {
         val off = GlassPolicy(GlassScope.BARS, level = 0)
         assertFalse(off.isEnabled)

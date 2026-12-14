@@ -12,6 +12,7 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.ui.design.DesignBackground
 
 /**
  * 聊天页背景。它自己不是取样层——调用方把它和消息列表一起放进同一个
@@ -21,16 +22,25 @@ import me.rerere.rikkahub.data.datastore.getCurrentAssistant
  * haze 和 backdrop 都没有像素可采——玻璃永远是空的。外面那层 Surface 的底色不在取样层里，
  * 帮不上忙。
  *
- * 画上去的颜色和外面 Surface 的 background 相同，所以不开效果时看着和以前一模一样。
+ * 优先级从高到低：
+ *  1. 用户手动开的 Gemini 渐变（[me.rerere.rikkahub.data.model.Assistant.useGradientBackground]）；
+ *  2. 用户自己的壁纸（[me.rerere.rikkahub.data.model.Assistant.background]）；
+ *  3. [DesignBackground] —— 按视觉语言给的底色。M3/Minimal 就是原来那层纯色（逐像素不变），
+ *     Liquid Glass 是带光斑的纹理。
+ *
+ * 1、2 都盖在 3 上面而不是取代它：壁纸不透明度可以调到 1 以下，垫一层不透明的底
+ * 比垫一层透明更接近以前的样子，同时也让玻璃在「壁纸调淡了」时仍然有像素可采。
  */
 @Composable
 fun AssistantBackground(setting: Settings, modifier: Modifier) {
     val assistant = setting.getCurrentAssistant()
     val backgroundColor = MaterialTheme.colorScheme.background
-    Box(modifier = modifier.fillMaxSize().background(backgroundColor)) {
+    Box(modifier = modifier.fillMaxSize()) {
+        DesignBackground(modifier = Modifier.matchParentSize())
+
         val background = assistant.background
         when {
-            assistant.useGradientBackground -> MeshGradientBackground(modifier = Modifier.fillMaxSize())
+            assistant.useGradientBackground -> MeshGradientBackground(modifier = Modifier.matchParentSize())
 
             background != null -> {
                 val backgroundOpacity = assistant.backgroundOpacity.coerceIn(0f, 1f)

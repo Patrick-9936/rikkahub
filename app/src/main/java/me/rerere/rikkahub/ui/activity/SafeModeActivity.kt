@@ -41,8 +41,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +64,7 @@ import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.sync.BackupManager
 import me.rerere.rikkahub.ui.pages.backup.components.BackupDialog
 import me.rerere.rikkahub.ui.components.glass.GlassTarget
+import me.rerere.rikkahub.ui.design.OverlayHost
 import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.hooks.writeStringPreference
@@ -187,6 +186,9 @@ class SafeModeActivity : ComponentActivity() {
                     }
                 }
 
+                // Портал оверлеев: пикер ассистентов рисуется в этом же окне,
+                // иначе шит живёт в отдельном Dialog-окне и стекло под ним пустое
+                OverlayHost {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     topBar = {
@@ -395,6 +397,7 @@ class SafeModeActivity : ComponentActivity() {
                         onDismiss = { showAssistantPicker = false }
                     )
                 }
+                }
             }
         }
     }
@@ -415,8 +418,6 @@ private fun AssistantPickerSheet(
     onAssistantSelected: (Uuid) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
-    val scope = rememberCoroutineScope()
     // 玻璃策略：关着时 containerColorFor 原样返回 fallback，所以外观不受影响
     val policy = rememberPanelPolicy()
     var selectedTagIds by remember { mutableStateOf(emptySet<Uuid>()) }
@@ -427,7 +428,7 @@ private fun AssistantPickerSheet(
 
     GlassModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        useOverlayHost = true,
     ) {
         Column(
             modifier = Modifier
@@ -472,10 +473,7 @@ private fun AssistantPickerSheet(
                     val checked = assistant.id == settings.assistantId
                     Card(
                         onClick = {
-                            scope.launch {
-                                sheetState.hide()
-                                onAssistantSelected(assistant.id)
-                            }
+                            onAssistantSelected(assistant.id)
                         },
                         modifier = Modifier.animateItem(),
                         shape = MaterialTheme.shapes.large,

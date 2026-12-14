@@ -31,13 +31,11 @@ import androidx.compose.material3.MaterialTheme
 import me.rerere.rikkahub.ui.components.ui.GlassModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -277,11 +275,6 @@ private fun SubAgentProfileEditSheet(
     onConfirm: () -> Unit,
     onEdit: (SubAgentProfile) -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    val scope = rememberCoroutineScope()
     // Resolution matches profiles by name case-insensitively (SubAgentProfileResolver); saving
     // a second profile with a name that only differs by case would make dispatch ambiguous, so
     // reject it here rather than letting the ambiguity reach the resolver at dispatch time.
@@ -291,14 +284,11 @@ private fun SubAgentProfileEditSheet(
 
     GlassModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        useOverlayHost = true,
         sheetGesturesEnabled = false,
         dragHandle = {
             IconButton(onClick = {
-                scope.launch {
-                    sheetState.hide()
-                    onDismiss()
-                }
+                onDismiss()
             }) {
                 Icon(HugeIcons.ArrowDown01, null)
             }

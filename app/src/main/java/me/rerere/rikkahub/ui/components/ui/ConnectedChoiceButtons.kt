@@ -143,7 +143,9 @@ private fun <T> ConnectedButtons(
                 colors = ToggleButtonDefaults.colors(
                     containerColor = policy.containerColorFor(GlassTarget.BUTTON, containerColor),
                 ),
-                contentPadding = PaddingValues(horizontal = 8.dp),
+                // 6dp，不是 8dp：四个选项并排时左右各让出 2dp 就是 4dp 的正文字宽，
+                // 恰好是「Поверхности」放不下、必须缩到 11sp 再变省略号的那一档
+                contentPadding = PaddingValues(horizontal = 6.dp),
             ) {
                 content(option, selected)
             }
@@ -176,10 +178,12 @@ fun ConnectedChoiceLabel(
     }
     Text(
         text = text,
-        // 几个按钮并排时较长的译文放不下，自动缩小字号
+        // 几个按钮并排时较长的译文放不下，自动缩小字号。
+        // `softWrap` 故意留默认的 true：`autoSize` 靠「这一行被省略号截断了吗」判断溢出，
+        // 配 `softWrap = false` 时那段判断走的是另一套分支，字号干脆不会缩 —— 结果就是
+        // 14sp 的「Повер…」。缩不下去时还有 11sp 的下限和省略号兜底，不会溢出到按钮外面。
         autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp),
         maxLines = 1,
-        softWrap = false,
         overflow = TextOverflow.Ellipsis,
     )
 }

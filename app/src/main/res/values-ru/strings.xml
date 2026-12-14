@@ -3346,4 +3346,17 @@
   <string name="onboarding_welcome_body">Помогу выбрать язык, настроить оформление, подключить провайдера и проверить, что всё работает. Любой шаг можно пропустить.</string>
   <string name="onboarding_welcome_subtitle">Ваш помощник в RikkaHub</string>
   <string name="onboarding_welcome_title">Привет, я Рикка</string>
+  <!-- Визуальные языки: сам переключатель и короткие подписи для четырёх кнопок охвата -->
+  <string name="setting_appearance_language_section">Визуальный язык</string>
+  <string name="setting_appearance_language_title">Язык оформления</string>
+  <string name="setting_appearance_language_desc">Выставляет скругления, стекло, стиль списка и форму аватара на рекомендованные для языка. Всё, что вы меняли руками, остаётся как было.</string>
+  <string name="setting_appearance_language_material3">Material 3</string>
+  <string name="setting_appearance_language_liquid_glass">Liquid Glass</string>
+  <string name="setting_appearance_language_minimal">Минимал</string>
+  <string name="setting_appearance_glass_unsupported_title">В этом языке стекла нет</string>
+  <string name="setting_appearance_glass_unsupported_desc">Стекло — часть языка Liquid Glass. Переключите визуальный язык на Liquid Glass, чтобы настроить преломление, охват и размытие.</string>
+  <string name="setting_appearance_glass_scope_off_short">Нет</string>
+  <string name="setting_appearance_glass_scope_bars_short">Панели</string>
+  <string name="setting_appearance_glass_scope_surfaces_short">Поверхн.</string>
+  <string name="setting_appearance_glass_scope_full_short">Всё</string>
 </resources>

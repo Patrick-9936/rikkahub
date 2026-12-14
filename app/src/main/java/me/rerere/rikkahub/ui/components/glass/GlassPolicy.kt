@@ -31,6 +31,18 @@ data class GlassPolicy(
     val recordingSnapshot: Boolean
         get() = glassUsesBackdropSnapshot(scope, level)
 
+    /**
+     * Нужно ли записывать второй снапшот — **только фон** (`SceneBackdrop.page`).
+     *
+     * Он обслуживает поверхности, которые лежат В контенте (карточки, кнопки): из `chrome`
+     * они получили бы свой же прошлый кадр, а под ними на самом деле лежит фон страницы.
+     * Условие то же, что у [recordingSnapshot], — «есть ли кто-то, кто будет сэмплировать»:
+     * без карточек в scope этот слой был бы чистой потерей полного экрана.
+     */
+    val recordingPageSnapshot: Boolean
+        get() = level > 0 &&
+            (scope.enablesGlass(GlassTarget.CARD) || scope.enablesGlass(GlassTarget.BUTTON))
+
     fun levelFor(target: GlassTarget): Int = glassTargetLevel(scope, level, target)
 
     fun paintFor(target: GlassTarget): GlassPaint =
@@ -87,10 +99,32 @@ class GlassLayerBudget(val capacity: Int) {
 
 val LocalGlassLayerBudget = compositionLocalOf<GlassLayerBudget?> { null }
 
+/**
+ * 配额的第二档：**маленькие** сэмплирующие поверхности (карточки, кнопки).
+ *
+ * Почему отдельная квота, а не та же тройка: библиотека пишет слой в размер узла
+ * (`recordLayer(layer, size = node.size + 2*padding)`), то есть проход карточки — это карточка,
+ * а не экран. Считать их «слоями как панели» бессмысленно: на экране настроек карточек больше
+ * трёх, и жёсткая тройка превратила бы половину в серые плиты — ровно тот баг, который чиним.
+ *
+ * Восемь — это примерно одна площадь экрана средних карточек: дальше кончится уже не качество,
+ * а честный кадровый бюджет, и лишние карточки возвращаются к [GlassPaint.TINT] (как без стекла).
+ */
+const val MAX_PAGE_GLASS_SAMPLING_LAYERS: Int = 8
+
+val LocalPageGlassLayerBudget = compositionLocalOf<GlassLayerBudget?> { null }
+
 /** 一次事务里的配额：界面根节点建一个，玻璃层自己去领，不需要把 budget 逐层传下去 */
 @Composable
 fun rememberGlassLayerBudget(scope: GlassScope): GlassLayerBudget {
     val capacity = glassSamplingLayerBudget(scope)
+    return remember(capacity) { GlassLayerBudget(capacity) }
+}
+
+/** Квота для карточек/кнопок. Отдельная от [rememberGlassLayerBudget]: у них разная цена кадра */
+@Composable
+fun rememberPageGlassLayerBudget(policy: GlassPolicy = rememberGlassPolicy()): GlassLayerBudget {
+    val capacity = if (policy.recordingPageSnapshot) MAX_PAGE_GLASS_SAMPLING_LAYERS else 0
     return remember(capacity) { GlassLayerBudget(capacity) }
 }
 
@@ -101,8 +135,16 @@ fun rememberGlassLayerBudget(scope: GlassScope): GlassLayerBudget {
  * 的 key 里带上 slot 结果，领失败的那次也注册一个空回调，不会出现「借了不还」。
  */
 @Composable
-internal fun rememberGlassSamplingSlot(): Boolean {
-    val budget = LocalGlassLayerBudget.current
+internal fun rememberGlassSamplingSlot(): Boolean =
+    rememberSamplingSlot(LocalGlassLayerBudget.current)
+
+/** То же, но из [LocalPageGlassLayerBudget]: маленькая квота карточек и кнопок. */
+@Composable
+internal fun rememberPageGlassSamplingSlot(): Boolean =
+    rememberSamplingSlot(LocalPageGlassLayerBudget.current)
+
+@Composable
+private fun rememberSamplingSlot(budget: GlassLayerBudget?): Boolean {
     val granted = remember(budget) { budget?.tryAcquire() ?: true }
     DisposableEffect(budget, granted) {
         onDispose {

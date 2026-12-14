@@ -1,7 +1,13 @@
 package me.rerere.rikkahub.ui.design
 
+import androidx.compose.foundation.border
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -80,13 +86,26 @@ data class DesignTokens(
     val motion: MotionTokens,
 ) {
     companion object {
-        /** 全局唯一的分支点。新增语言只改这里，不改任何一个屏幕。 */
+        /**
+         * 全局唯一的分支点。新增语言只改这里，不改任何一个屏幕。
+         *
+         * `language` 必须如实回报选择，不能让 LG/MINIMAL 悄悄变成 MATERIAL3 —— 现在
+         * `BackgroundTokens.defaultKind` 和设置页的语言预览都读这个字段，它一撒谎，
+         * 背景就永远是平的，预览三个人长得一模一样。
+         */
         fun of(appearance: AppearanceSetting): DesignTokens = when (appearance.designLanguage) {
             DesignLanguage.MATERIAL3 -> material3Tokens(appearance)
-            // Этап 0 里只有 MD3 的渲染器。У LIQUID_GLASS и MINIMAL ещё нет своего материала,
-            // поэтому до Этапа 2 / Этапа 1 они разрешаются в MD3-вид: переключателя в интерфейсе
-            // пока нет, сюда попадает только руками поправленный JSON.
-            DesignLanguage.LIQUID_GLASS, DesignLanguage.MINIMAL -> material3Tokens(appearance)
+            // Этап 2 还没到：材料仍然是今天那套（玻璃还是老的独立设置），但语言已经是
+            // LIQUID_GLASS，背景也声明成 MESH —— 渲染层照这个往下接就行。
+            DesignLanguage.LIQUID_GLASS -> material3Tokens(appearance).copy(
+                language = DesignLanguage.LIQUID_GLASS,
+                background = BackgroundTokens(
+                    requiresDetail = true,
+                    defaultKind = BackgroundKind.MESH,
+                    scrimAlpha = 0.72f,
+                ),
+            )
+            DesignLanguage.MINIMAL -> minimalTokens()
         }
     }
 }
@@ -105,6 +124,88 @@ private fun material3Tokens(appearance: AppearanceSetting): DesignTokens = Desig
     background = BackgroundTokens(),
     motion = MotionTokens(),
 )
+
+/**
+ * MINIMAL：没有材料、没有阴影，只有一档实色和一条发丝边。
+ *
+ * 底色刻意比 MD3 更平：`Low` 和 `Base` 是同一个颜色，行与行之间靠 1dp 描边分开，
+ * 不靠高度。这样它和 MATERIAL3 在同一个屏幕上就是两种东西，而不只是「少了玻璃」。
+ *
+ * 圆角不在 `ShapeTokens` 里另立一套：语言只给建议档位（`cornerScale = 0.7`，由
+ * `withProfileOf` 写进设置），真正生效的仍然是 `MaterialTheme.shapes` 那一个来源 ——
+ * 否则圆角滑块在 MINIMAL 下会失灵（见规范 §5.2 第 2 条）。
+ */
+private fun minimalTokens(): DesignTokens = DesignTokens(
+    language = DesignLanguage.MINIMAL,
+    // 玻璃在 MINIMAL 里不被读取：策略怎么算都不看，渲染器直接返回 0
+    surfaces = MinimalSurfaceRenderer,
+    shape = ShapeTokens(),
+    type = TypeTokens(
+        lineHeightScale = 1.04f,
+        trackingEm = 0.02f,
+        titleWeight = FontWeight.W400,
+    ),
+    icons = IconTokens(
+        strokeWidth = 1.5.dp,
+        cornerRounding = 0.5f,
+        filledByDefault = false,
+    ),
+    background = BackgroundTokens(
+        requiresDetail = false,
+        defaultKind = BackgroundKind.FLAT,
+        scrimAlpha = 1f,
+    ),
+    motion = MotionTokens(
+        defaultSpatialMs = 140,
+        fastSpatialMs = 90,
+        slowSpatialMs = 200,
+        effectsMs = 120,
+        allowOvershoot = false,
+    ),
+)
+
+/**
+ * [DesignLanguage.MINIMAL] 的渲染器：没有材料，没有阴影，只有一条 1dp 描边。
+ *
+ * 为什么是 `object` 而不是 `data class`：它没有任何参数，单例天然满足
+ * [DesignTokens] 对结构相等的要求（同一个引用永远相等），也就不会让 `LocalDesign` 白白失效。
+ *
+ * 描边只看 [SurfaceSpec.edges]：拼成一张卡的分组行中间那一行如果也画，两条相邻的横线
+ * 会叠成一条 2dp 的粗线，看起来像列表被切开了。
+ *
+ * 阴影（[SurfaceSpec.dropShadow]）故意不实现：平的语言里影子会把零间距的行糊在一起，
+ * 而留白和描边已经把层次说清楚了。
+ */
+object MinimalSurfaceRenderer : SurfaceRenderer {
+
+    override fun levelFor(spec: SurfaceSpec): Int = 0
+
+    override fun tintAlphaFor(spec: SurfaceSpec): Float = 0f
+
+    @Composable
+    override fun colorFor(spec: SurfaceSpec): Color {
+        // 底色由效果层（haze）画时容器必须透明，否则实色把模糊结果盖死
+        if (spec.backgroundPaintedByLayer) return Color.Transparent
+        return spec.containerColor ?: MaterialTheme.colorScheme.minimalToneColor(spec.tone)
+    }
+
+    @Composable
+    override fun decorate(modifier: Modifier, spec: SurfaceSpec): Modifier {
+        if (!spec.edges) return modifier
+        return modifier.border(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+            shape = spec.shape,
+        )
+    }
+}
+
+/** 平到只有一档：`Low` 与 `Base` 同色，`High` / `Highest` 才各抬一级 */
+private fun ColorScheme.minimalToneColor(tone: SurfaceTone): Color = when (tone) {
+    SurfaceTone.Base, SurfaceTone.Low -> surface
+    SurfaceTone.High -> surfaceContainer
+    SurfaceTone.Highest -> surfaceContainerHigh
+}
 
 /**
  * 组件读语言的地方。

@@ -24,6 +24,8 @@ import androidx.compose.ui.window.DialogProperties
 import me.rerere.rikkahub.ui.components.glass.GlassTarget
 import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
 import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
+import me.rerere.rikkahub.ui.design.LocalOverlayHost
+import me.rerere.rikkahub.ui.design.OverlayDialog
 
 /**
  * 玻璃对话框。
@@ -32,11 +34,19 @@ import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
  * `Surface` 里，底色写死成不透明的 `containerColor`，外面拿不到。玻璃画在那层实色下面，
  * 屏幕上就只剩一个「普通弹窗」——这正是「面板半透明了但看着不像玻璃」的根本原因。
  *
- * 这里自己起一层 `Dialog` + `Surface`，把底色交给 [rememberGlassPolicy] 判断：
+ * 这里自己起一层容器，把底色交给 [rememberPanelPolicy] 判断：
  * 玻璃开着时是 `Color.Transparent`，底色由玻璃层铺。
  *
- * 诚实的限制：弹窗跑在独立 window 里，拿不到页面的 `LayerBackdrop`，
- * 所以**没有折射和色散**，只有底色 + specular + 亮边 + 内阴影，透出来的是被压暗的页面。
+ * ── 两条路 ──
+ *
+ * 组合根接了 [me.rerere.rikkahub.ui.design.OverlayHost] 时，对话框画在**页面自己的 window** 里
+ * （[OverlayDialog]）：`LayerBackdrop` 采得到页面，`PANEL` 走 `BACKDROP`，有折射和色散。
+ *
+ * 没接时仍然是 `Dialog` —— 独立 window，采不到页面的像素，玻璃只能走 `TINT`：
+ * 底色 + specular + 亮边 + 内阴影，透出来的是被压暗的页面。这条是保底，和改动前逐像素一致。
+ *
+ * 对话框不需要 `SheetState`，所以这里**不需要**调用点做任何配合：没有「先 hide 再关」的
+ * 时序问题，接上宿主就自动是玻璃。这也是它和 [GlassModalBottomSheet] 的区别。
  */
 @Composable
 fun GlassDialog(
@@ -48,6 +58,26 @@ fun GlassDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     contentPadding: Dp = 24.dp,
 ) {
+    val host = LocalOverlayHost.current
+    if (host != null) {
+        OverlayDialog(
+            host = host,
+            onDismissRequest = onDismissRequest,
+            modifier = modifier,
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentPadding = contentPadding,
+        ) {
+            GlassDialogBody(
+                title = title,
+                text = text,
+                dismissButton = dismissButton,
+                confirmButton = confirmButton,
+            )
+        }
+        return
+    }
+
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(),
@@ -72,36 +102,57 @@ fun GlassDialog(
             tonalElevation = if (policy.isActiveFor(GlassTarget.PANEL)) 0.dp else 6.dp,
         ) {
             Column(modifier = Modifier.padding(contentPadding)) {
-                if (title != null) {
-                    CompositionLocalProvider(
-                        LocalContentColor provides MaterialTheme.colorScheme.onSurface
-                    ) {
-                        ProvideTextStyle(MaterialTheme.typography.headlineSmall) {
-                            Box(modifier = Modifier.padding(bottom = 16.dp)) { title() }
-                        }
-                    }
-                }
-                if (text != null) {
-                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
-                        CompositionLocalProvider(
-                            LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant
-                        ) {
-                            text()
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    dismissButton?.invoke()
-                    confirmButton()
-                }
+                GlassDialogBody(
+                    title = title,
+                    text = text,
+                    dismissButton = dismissButton,
+                    confirmButton = confirmButton,
+                )
             }
         }
+    }
+}
+
+/**
+ * 标题 / 正文 / 按钮那一坨：两条路共用的唯一一份。
+ *
+ * 单独抽出来是为了让「独立 window」和「同 window」两条路的排版不可能跑偏 ——
+ * 复制一份的结果是其中一份迟早会被改。
+ */
+@Composable
+private fun GlassDialogBody(
+    title: (@Composable () -> Unit)?,
+    text: (@Composable () -> Unit)?,
+    dismissButton: (@Composable () -> Unit)?,
+    confirmButton: @Composable () -> Unit,
+) {
+    if (title != null) {
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onSurface
+        ) {
+            ProvideTextStyle(MaterialTheme.typography.headlineSmall) {
+                Box(modifier = Modifier.padding(bottom = 16.dp)) { title() }
+            }
+        }
+    }
+    if (text != null) {
+        ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+            CompositionLocalProvider(
+                LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant
+            ) {
+                text()
+            }
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        dismissButton?.invoke()
+        confirmButton()
     }
 }
 

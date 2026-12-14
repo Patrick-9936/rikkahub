@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalView
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import me.rerere.rikkahub.ui.theme.LocalLiquidGlassBackdrop
 
@@ -21,6 +22,21 @@ import me.rerere.rikkahub.ui.theme.LocalLiquidGlassBackdrop
  *     color = policy.containerColorFor(GlassTarget.CARD, MaterialTheme.colorScheme.surfaceContainerLow),
  * ) { ... }
  * ```
+ *
+ * ── Какой снапшот сэмплирует эта поверхность ──
+ *
+ * [GlassTarget] решает не только толщину, но и **что** под поверхностью:
+ *
+ * | цель                   | лежит                 | снапшот | почему |
+ * |------------------------|-----------------------|---------|--------|
+ * | [GlassTarget.BAR]      | над контентом         | `chrome`| под ней уезжает список — этот излом и нужен |
+ * | [GlassTarget.PANEL]    | над контентом / своё окно | `chrome` | то же; в своём окне снапшот не сходится и остаётся TINT |
+ * | [GlassTarget.CARD]     | в контенте            | `page`  | под карточкой только фон: `chrome` был бы самосэмплингом |
+ * | [GlassTarget.BUTTON]   | в контенте            | `page`  | то же |
+ * | [GlassTarget.LIST_ITEM]| в контенте            | —       | слишком много на экран; пока остаётся TINT (см. [samplesPageSnapshot]) |
+ *
+ * Снапшоты живут в [LocalSceneBackdrop] (`Chrome` + `page`, см. `SceneBackdrop.kt`).
+ * `LocalLiquidGlassBackdrop` остался для `chrome`: его читают панель ввода и капсулы напрямую.
  */
 @Composable
 fun Modifier.glassSurfaceFor(
@@ -35,26 +51,72 @@ fun Modifier.glassSurfaceFor(
     val level = policy.levelFor(target)
     if (level <= 0) return this
     val paint = policy.paintFor(target)
-    // 只有真的会走折射的层级才把快照递下去：拿到快照却只做 tint 时，多一条 modifier 没有意义
-    val effectiveBackdrop = if (paint == GlassPaint.BACKDROP) backdrop else null
+    if (paint == GlassPaint.NONE) return this
+
+    val scene = LocalSceneBackdrop.current
+    val window = LocalView.current
+    // Что под этой поверхностью: у BAR/PANEL — хром (фон + список), у карточки/кнопки — только фон.
+    // `chrome` для карточки не годится принципиально: она сама записана в этот снапшот,
+    // и сэмплирование вернуло бы её собственный прошлый кадр.
+    val snapshot = when {
+        paint == GlassPaint.BACKDROP -> scene.chromeIn(window) ?: backdrop
+        target.samplesPageSnapshot && paint == GlassPaint.TINT -> scene.pageIn(window)
+        else -> null
+    }
+
+    // Карточка/кнопка с настоящим фоном под собой: это уже не «подсвеченная плита», а стекло.
+    // Ветка включается только когда снапшот реально есть и платформа умеет шейдер.
+    val samplesPage = target.samplesPageSnapshot && paint == GlassPaint.TINT && snapshot != null &&
+        isLiquidGlassSupported && canRunLiquidGlassShader()
+    // Маленькие поверхности считаются по своей квоте (карточка = проход размером с карточку,
+    // а не с экран); исчерпали — та же карточка возвращается к TINT, без полу-стеклянного вида.
+    val slotGranted = !samplesPage || rememberPageGlassSamplingSlot()
+
+    val effectivePaint = when {
+        samplesPage && slotGranted -> GlassPaint.BACKDROP
+        samplesPage -> GlassPaint.TINT
+        else -> paint
+    }
+    val effectiveBackdrop = if (effectivePaint == GlassPaint.BACKDROP) snapshot else null
+
     var modifier: Modifier = this
     if (dropShadow) {
         // 投影必须在 clip 之前，否则会被 Surface 内部的形状裁剪吃掉
         modifier = modifier.glassDropShadow(shape = shape, level = level)
     }
-    return modifier.glassSurface(
+    return modifier.glassSurfaceInternal(
         backdrop = effectiveBackdrop,
         shape = shape,
         level = level,
         containerColor = containerColor,
-        tintAlpha = policy.tintAlphaFor(target),
-        paint = paint,
+        // Под настоящим преломлением плоской заливке не нужно столько плотности, сколько ей нужно
+        // было без него: 0.72 (карточка 2 уровня) гасил бы излом фона на две трети.
+        // Текст по-прежнему читается — за него теперь отвечают размытие, кромка и specular.
+        tintAlpha = if (samplesPage && slotGranted) {
+            policy.tintAlphaFor(target) * SAMPLED_SURFACE_TINT_SHARE
+        } else {
+            policy.tintAlphaFor(target)
+        },
+        paint = effectivePaint,
         edges = edges,
         // 弹窗/对话框拿不到快照，但面积大、数量少：值得给它们一遍「只打光」的着色器。
-        // 卡片/按钮/气泡不走这条（见 GlassLitEffect.kt 开头）
+        // 卡片/按钮不走这条（见 GlassLitEffect.kt 开头）
         litOptics = target == GlassTarget.PANEL,
+        // Слот уже взят выше из «маленькой» квоты — второй раз не забираем
+        takesSamplingSlot = !samplesPage,
+        // Группа карточек нарезана на строки: записи нужен запас, иначе стык строк виден
+        overdrawPadding = samplesPage,
     )
 }
+
+/**
+ * Сколько от заливки остаётся поверхности, под которой **настоящее** преломление.
+ *
+ * Единица = прежняя плотность (без стекла не читалось), 0 = прозрачное стекло.
+ * 0.72 — компромисс: излом фона на кромке уже видно, а строка текста ещё держится
+ * на пёстрой обоях. Меняется здесь и только здесь.
+ */
+private const val SAMPLED_SURFACE_TINT_SHARE: Float = 0.72f
 
 /**
  * 弹窗 / 底部弹窗 / 对话框这一类「独立 window」用的策略。

@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.design
 
 import androidx.compose.foundation.shape.CircleShape
 import me.rerere.rikkahub.data.datastore.AppearanceSetting
+import me.rerere.rikkahub.data.datastore.DesignLanguage
 import me.rerere.rikkahub.data.datastore.GlassScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -70,5 +71,57 @@ class DesignTokensTest {
         assertEquals(0, design.surfaces.levelFor(SurfaceSpec(SurfaceKind.CONTROL, CircleShape)))
         // 气泡（LIST_ITEM）只在 FULL 才涂
         assertEquals(0, design.surfaces.levelFor(SurfaceSpec(SurfaceKind.LIST_ITEM, CircleShape)))
+    }
+
+    // 语言字段必须如实回报：设置页的语言预览、BackgroundTokens 的分支都读它。
+    // 以前 LG/MINIMAL 被折叠成 material3Tokens，于是 `language` 永远说 MATERIAL3，
+    // `defaultKind` 永远是 FLAT —— 背景永远是平的，三条预览长得一模一样。
+    @Test
+    fun `every language reports itself and keeps its own background`() {
+        val perLanguage = DesignLanguage.entries.associateWith { language ->
+            DesignTokens.of(AppearanceSetting(designLanguage = language))
+        }
+
+        perLanguage.forEach { (language, tokens) ->
+            assertEquals(language, tokens.language)
+        }
+        // MATERIAL3 什么都不改；LG 要一层有纹理的背景，MINIMAL 是平的
+        assertEquals(BackgroundKind.FLAT, perLanguage.getValue(DesignLanguage.MATERIAL3).background.defaultKind)
+        assertEquals(BackgroundKind.MESH, perLanguage.getValue(DesignLanguage.LIQUID_GLASS).background.defaultKind)
+        assertEquals(BackgroundKind.FLAT, perLanguage.getValue(DesignLanguage.MINIMAL).background.defaultKind)
+        assertTrue(perLanguage.getValue(DesignLanguage.LIQUID_GLASS).background.requiresDetail)
+    }
+
+    // MINIMAL 和 MATERIAL3 必须是两个东西：同一个外观、同样的玻璃档位下，
+    // 渲染器不同（MINIMAL 没有材料），所以 token 也不能相等 —— 否则切语言等于没切。
+    @Test
+    fun `minimal differs from material3 by surface`() {
+        val material3 = DesignTokens.of(AppearanceSetting(designLanguage = DesignLanguage.MATERIAL3))
+        val minimal = DesignTokens.of(AppearanceSetting(designLanguage = DesignLanguage.MINIMAL))
+
+        assertNotEquals(material3, minimal)
+        assertNotEquals(material3.surfaces, minimal.surfaces)
+        // 平的语言里没有任何材料，玻璃档位摆在那边也不读
+        assertEquals(0, minimal.surfaces.levelFor(bar()))
+        assertEquals(0, minimal.surfaces.levelFor(card()))
+        val glassyMinimal = DesignTokens.of(
+            AppearanceSetting(
+                designLanguage = DesignLanguage.MINIMAL,
+                glassLevel = 3,
+                glassScope = GlassScope.FULL,
+            ),
+        )
+        assertEquals(0, glassyMinimal.surfaces.levelFor(bar()))
+    }
+
+    // MINIMAL 没有参数：两次组合必须是同一个渲染器实例，不然每次重组都会让
+    // LocalDesign 失效（单例在这里就是那个保证）
+    @Test
+    fun `minimal renderer is stable across compositions`() {
+        val first = DesignTokens.of(AppearanceSetting(designLanguage = DesignLanguage.MINIMAL))
+        val second = DesignTokens.of(AppearanceSetting(designLanguage = DesignLanguage.MINIMAL))
+
+        assertEquals(first, second)
+        assertTrue(first.surfaces === second.surfaces)
     }
 }

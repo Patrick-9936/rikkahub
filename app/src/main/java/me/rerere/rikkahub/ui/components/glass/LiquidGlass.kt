@@ -32,14 +32,19 @@ import kotlin.math.max
 /**
  * 液滴玻璃：先模糊，再用 [LiquidGlassRefractionShader] 做折射 / 色散 / 边缘高光 / 内阴影。
  *
- * ── 两档诚实度（代码里不撒谎，见 [glassSurface] 的分支）──
+ * ── Из чего это стекло собирает картинку ──
  *
- * 1. **有背景快照 + API 33+**：真的采样。模糊后的整页内容进着色器，边缘按 SDF 法线弯折，
- *    左上是固定光向的 specular，贴边压暗 + 内阴影。这是唯一「真液体玻璃」的分支。
- * 2. **没有快照**（卡片在取样层内部、弹窗/对话框在独立 window）：着色器**不采样**，
- *    只画底色 + 1dp 亮边 + 顶部亮带 + 彩边 + 内阴影。它不是折射，是一块「被打光的板子」。
- *    为什么卡片也不行：卡片本身就在 `layerBackdrop` 录制的那棵子树里，采到的会是它自己上一帧，
- *    等于自己采样自己（见 [rememberGlassBackdrop] 的注释）。
+ * Источник — два снапшота сцены (см. [SceneBackdrop]):
+ *
+ * 1. **`chrome`** — фон + прокручиваемый контент. Это капсулы, панель ввода, шторки: они лежат
+ *    НАД контентом, и под ними действительно уезжает список — его излом и должен быть виден.
+ * 2. **`page`** — только фон страницы. Это карточки и кнопки: они лежат В контенте, `chrome`
+ *    для них был бы само-сэмплированием (в снапшоте — их же прошлый кадр), а под ними
+ *    на самом деле фон, и его кромка и должна преломляться.
+ *
+ * Без снапшота (диалог в своём окне, API < 33, шейдер не скомпилировался) шейдер **не сэмплирует**:
+ * только заливка + 1dp кромка + полоса света сверху + цветная кайма + внутренняя тень.
+ * Это не преломление, а подсвеченная панель — и так и написано в ветке, без вранья.
  *
  * 各等级数值在 GlassLevels.kt，全部是纯函数，有单测覆盖；着色器的数学在 LiquidGlassShader.kt。
  */
@@ -47,14 +52,15 @@ val isLiquidGlassSupported: Boolean
     get() = glassSupportsRuntimeShader(Build.VERSION.SDK_INT)
 
 /**
- * 记录背景快照：挂在包含「背景 + 滚动内容」的那层容器上，漂浮层再从这份快照里取像素。
+ * 记录「背景 + 滚动内容」快照（`SceneBackdrop.chrome` 的老入口，单快照时代留下的）。
+ *
+ * Новый код должен брать оба снапшота сразу — [rememberSceneBackdrop] и
+ * [glassPageSource]/[glassChromeSource]. Этот вход остаётся, потому что он ничего не ломает:
+ * у него одна роль — `chrome`.
  *
  * 调用方必须给它一个**真的会画东西**的节点，而且这个节点不能包含玻璃层自己：
  * 采样节点如果在快照里，就是自己采样自己。空的（或没被放置的）节点录出来的图层是透明的，
  * 折射和模糊都没有像素可采，玻璃看着就和没开一样。
- *
- * 推论（也是本次改动的边界）：**卡片、按钮、气泡永远拿不到这份快照**——它们在录制子树里面。
- * 想给它们真折射，得把取样层挪到它们之外（另一处 `layerBackdrop`），那是 ChatPage 的活。
  */
 @Composable
 fun rememberGlassBackdrop(): LayerBackdrop = rememberLayerBackdrop()
@@ -76,13 +82,18 @@ private val DispersionMagenta = Color(0xFFFF8BD4)
  * - [GlassPaint.BLUR]：没有快照（旧系统、或调用方只想要 haze 的模糊），
  *   只画手绘玻璃层，模糊交给外层的 `hazeBlur`。
  * - [GlassPaint.TINT]：完全不采样，只有底色 + specular + 亮边 + 内阴影。
- *   卡片、按钮走这条——便宜，且在纯色背景上也明显是玻璃。
+ *   这是「没有像素可采」时的诚实降级：独立 window 的弹窗、采样配额已经用完的层。
  *   `litOptics = true`（只有 [GlassTarget.PANEL] 会传）时，同一套 SDF 光路交给着色器算
  *   （见 GlassLitEffect.kt）：**仍然没有折射**，因为独立 window 里没有像素可采，
  *   但边缘的法线、specular、内阴影是弯的，拐角不再是两条直线。
+ *   Карточки и кнопки в TINT больше не упираются: при API 33+ и наличии [SceneBackdrop.page]
+ *   они сэмплируют фон под собой (см. [glassSurfaceFor]) — TINT остаётся их запасным путём.
  *
  * [edges] = false 时只铺底色，不画亮带/亮边/色散/折射。分组列表里相邻两行用它，
  * 否则每一行都自带一圈边，中间那些 2dp 的缝会变成一叠横线。
+ *
+ * Этот перегрузок — для больших поверхностей: он берёт слот из [LocalGlassLayerBudget] (три на экран).
+ * Карточки и кнопки идут через [glassSurfaceInternal] напрямую, со своей квотой (см. `glassSurfaceFor`).
  */
 @Composable
 fun Modifier.glassSurface(
@@ -94,6 +105,45 @@ fun Modifier.glassSurface(
     paint: GlassPaint = GlassPaint.BACKDROP,
     edges: Boolean = true,
     litOptics: Boolean = false,
+): Modifier = glassSurfaceInternal(
+    backdrop = backdrop,
+    shape = shape,
+    level = level,
+    containerColor = containerColor,
+    tintAlpha = tintAlpha,
+    paint = paint,
+    edges = edges,
+    litOptics = litOptics,
+    // Полноэкранные поверхности считаются по общей квоте: капсула + капсула + ввод
+    takesSamplingSlot = true,
+    // И запас за краем им не нужен: они стоят у края экрана, показывать там нечего
+    overdrawPadding = false,
+)
+
+/**
+ * Тело [glassSurface], вынесенное ради двух вещей, которых нет в публичной сигнатуре:
+ * откуда брать слот квоты и нужен ли записи запас по краям.
+ *
+ * [takesSamplingSlot] = false — вызывающий уже сам решил, что эта поверхность имеет право
+ * сэмплировать (маленькая квота [LocalPageGlassLayerBudget]), и второй раз слот не забирает.
+ *
+ * [overdrawPadding] = true — записывать backdrop с полем за краями узла. Это нужно всему,
+ * что стоит В контенте и физически нарезано на строки (группа карточек): у края записи
+ * `blur` (TileMode.Clamp) повторяет крайний пиксель, и на каждом стыке строк появляется
+ * размазанная полоса. С запасом размытие видит контекст за краем, и стык не читается.
+ */
+@Composable
+internal fun Modifier.glassSurfaceInternal(
+    backdrop: LayerBackdrop?,
+    shape: Shape,
+    level: Int,
+    containerColor: Color,
+    tintAlpha: Float,
+    paint: GlassPaint,
+    edges: Boolean,
+    litOptics: Boolean,
+    takesSamplingSlot: Boolean,
+    overdrawPadding: Boolean,
 ): Modifier {
     if (level <= 0 || paint == GlassPaint.NONE) return this
     // 想采样但拿不到快照/系统太老/着色器编译不过：退到手绘层，而不是什么都不画
@@ -124,7 +174,7 @@ fun Modifier.glassSurface(
         )
     }
     // 采样层配额用完（一屏多个弹窗时就可能撞上）：同样退到手绘层，观感几乎不变
-    if (!rememberGlassSamplingSlot()) {
+    if (takesSamplingSlot && !rememberGlassSamplingSlot()) {
         return glassSurfaceOverlay(
             shape = shape,
             level = level,
@@ -142,10 +192,24 @@ fun Modifier.glassSurface(
     val sdfSupported = shapeSupportsLiquidGlassSdf(shape)
     val shaderOptics = edges && sdfSupported
 
-    return this.drawBackdrop(
+    // Сэмплирующая поверхность рисует записанный фон **прямоугольником записи**
+    // (с запасом `padding`), а не по фигуре: у карточки в углах торчал бы размытый прямоугольник.
+    // Клип ставим снаружи самого drawBackdrop и делаем его на канве, без отдельного слоя.
+    val base = if (overdrawPadding) this.glassClipToShape(shape) else this
+
+    return base.drawBackdrop(
         backdrop = backdrop!!,
         shape = { shape },
         effects = {
+            if (overdrawPadding) {
+                // Слой записи повторяет прямоугольник узла, а `blur` в этой библиотеке
+                // работает с `TileMode.Clamp`: у края записи он повторяет крайний пиксель.
+                // Для группы карточек, которая физически нарезана на строки, это даёт
+                // размазанную полосу на каждом стыке. Запас даёт размытию настоящий контекст
+                // за краем, и стык перестаёт читаться.
+                // Порядок важен: `offset` в uniform'ах считается уже по новому padding.
+                padding = spec.blurRadiusDp.dp.toPx() * 1.5f
+            }
             blur(radius = spec.blurRadiusDp.dp.toPx())
             if (shaderOptics) {
                 val radii = liquidGlassCornerRadiiPx()
@@ -179,7 +243,7 @@ fun Modifier.glassSurface(
         onDrawSurface = {
             drawGlassBody(
                 path = pathCache.path(shape, size, layoutDirection, this),
-                // 小对象，一帧最多三个（只有 BAR 会走这里）；真正贵的是 Path 和采样
+                // 手绘层每帧都是同一批 Path + 一条 1dp 描边；真正贵的是采样，不是这里
                 paint = GlassBodyPaint(
                     level = level,
                     tintColor = containerColor,
@@ -193,6 +257,20 @@ fun Modifier.glassSurface(
             )
         },
     )
+}
+
+/**
+ * Обрезать по форме всё, что рисует узел, — на канве, без отдельного графического слоя.
+ *
+ * `Modifier.clip` тоже подошёл бы, но он заводит RenderNode на каждый узел; здесь это десятки
+ * карточек на экран. `drawWithCache` строит Path один раз на размер и дальше только спасает канву.
+ */
+private fun Modifier.glassClipToShape(shape: Shape): Modifier = drawWithCache {
+    val path = glassPath(shape, size, layoutDirection, this)
+    onDrawWithContent {
+        val outer = this
+        clipPath(path) { outer.drawContent() }
+    }
 }
 
 /**

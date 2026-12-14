@@ -82,6 +82,7 @@ import me.rerere.rikkahub.ui.context.LocalSharedTransitionScope
 import me.rerere.rikkahub.ui.context.LocalTTSState
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
+import me.rerere.rikkahub.ui.design.OverlayHost
 import me.rerere.rikkahub.ui.hooks.readBooleanPreference
 import me.rerere.rikkahub.ui.hooks.readStringPreference
 import me.rerere.rikkahub.ui.hooks.rememberCustomTtsState
@@ -234,7 +235,11 @@ class RouteActivity : ComponentActivity() {
                         }
                         .build()
                 }
-                AppRoutes()
+                // Портал оверлеев: шиты и диалоги рисуются в окне страницы, а не
+                // в отдельном Dialog-окне — только так стекло видит, что под ним.
+                OverlayHost {
+                    AppRoutes()
+                }
             }
         }
     }
