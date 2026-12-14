@@ -235,11 +235,7 @@ class RouteActivity : ComponentActivity() {
                         }
                         .build()
                 }
-                // Портал оверлеев: шиты и диалоги рисуются в окне страницы, а не
-                // в отдельном Dialog-окне — только так стекло видит, что под ним.
-                OverlayHost {
-                    AppRoutes()
-                }
+                AppRoutes()
             }
         }
     }
@@ -371,6 +367,10 @@ class RouteActivity : ComponentActivity() {
                 LocalASRState provides asr,
             ) {
                 TTSController()
+                // Портал оверлеев обязан стоять ВНУТРИ CompositionLocalProvider:
+                // содержимое слота компонуется в области хоста и не наследует
+                // провайдеры, объявленные ниже по дереву (LocalToaster и прочие).
+                OverlayHost {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -791,6 +791,7 @@ class RouteActivity : ComponentActivity() {
                         state = toastState,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
+                }
                 }
             }
         }
