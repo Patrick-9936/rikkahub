@@ -420,26 +420,23 @@ private fun CardGroupScope.nameItem(
 // Поле ключа — самая частая остановка при настройке. Кроме самого поля:
 // • плашка «Вставить из буфера», если в буфере уже лежит ключ (его только что скопировали);
 // • возможность сфокусировать поле снаружи, чтобы не искать его после выбора провайдера.
-@Composable
+//
+// ВАЖНО: не @Composable. `CardGroup(content)` принимает обычную лямбду
+// `CardGroupScope.() -> Unit`, поэтому композаблы внутри неё вызывать нельзя.
+// Буфер читается снаружи, через [rememberClipboardApiKey], и приходит готовым.
 private fun CardGroupScope.apiKeyItem(
     apiKey: String,
     onValueChange: (String) -> Unit,
     focusRequester: FocusRequester? = null,
+    clipboardKey: String? = null,
 ) {
-    val context = LocalContext.current
-    var clipboardKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { clipboardKey = readClipboardApiKey(context) }
-
     // Поле уже заполнено — плашка только мешает: ключ, который в нём лежит, и есть этот ключ
     val suggestion = clipboardKey?.takeIf { apiKey.isBlank() }
     val aboveField: (@Composable () -> Unit)? = if (suggestion != null) {
         {
             PasteApiKeyBanner(
                 key = suggestion,
-                onPaste = {
-                    clipboardKey = null
-                    onValueChange(suggestion)
-                },
+                onPaste = { onValueChange(suggestion) },
             )
         }
     } else {
@@ -454,6 +451,15 @@ private fun CardGroupScope.apiKeyItem(
         focusRequester = focusRequester,
         aboveField = aboveField,
     )
+}
+
+/** Ключ из буфера, прочитанный один раз при появлении формы. */
+@Composable
+private fun rememberClipboardApiKey(): String? {
+    val context = LocalContext.current
+    var clipboardKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { clipboardKey = readClipboardApiKey(context) }
+    return clipboardKey
 }
 
 @Composable
@@ -564,8 +570,10 @@ private fun ProviderConfigureOpenAI(
     val responseAPIWarning = stringResource(R.string.setting_provider_page_response_api_warning)
 
     CardGroup {
+    // буфер читается здесь: внутри CardGroup композаблы запрещены
+    val clipboardKey = rememberClipboardApiKey()
         nameItem(provider, onEdit)
-        apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester)
+        apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester, clipboardKey)
         textFieldItem(
             label = R.string.setting_provider_page_api_base_url,
             value = provider.baseUrl,
@@ -932,8 +940,10 @@ private fun ProviderConfigureClaude(
     keyFocusRequester: FocusRequester? = null,
 ) {
     CardGroup {
+    // буфер читается здесь: внутри CardGroup композаблы запрещены
+    val clipboardKey = rememberClipboardApiKey()
         nameItem(provider, onEdit)
-        apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester)
+        apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester, clipboardKey)
         textFieldItem(
             label = R.string.setting_provider_page_api_base_url,
             value = provider.baseUrl,
@@ -1009,9 +1019,11 @@ private fun ProviderConfigureGoogle(
     val useServiceAccount = provider.vertexAI && provider.useServiceAccount
 
     CardGroup {
+    // буфер читается здесь: внутри CardGroup композаблы запрещены
+    val clipboardKey = rememberClipboardApiKey()
         nameItem(provider, onEdit)
         if (!useServiceAccount) {
-            apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester)
+            apiKeyItem(provider.apiKey, { onEdit(provider.copy(apiKey = it)) }, keyFocusRequester, clipboardKey)
         }
         if (!provider.vertexAI) {
             textFieldItem(
