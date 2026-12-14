@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -202,6 +203,19 @@ private fun PromptEditSheet(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // Поле держит свой текст: значение приходит из настроек через запись на диск и обратно,
+    // и пока диск отвечает, в поле успевало вернуться предыдущее состояние — курсор прыгал
+    // назад на каждый символ. Наружу по-прежнему уходит каждое нажатие.
+    var text by remember { mutableStateOf(value) }
+    var emitted by remember { mutableStateOf(value) }
+    LaunchedEffect(value) {
+        // Эхо собственного ввода не подхватываем — только то, что пришло помимо нас (сброс)
+        if (value != emitted) {
+            text = value
+            emitted = value
+        }
+    }
+
     GlassModalBottomSheet(
         onDismissRequest = onDismiss,
         // 直接全展开，半展开时键盘会把输入框整个盖住
@@ -227,8 +241,12 @@ private fun PromptEditSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedTextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = text,
+                onValueChange = { typed ->
+                    text = typed
+                    emitted = typed
+                    onValueChange(typed)
+                },
                 // 键盘弹出后高度不够时让输入框让位，下面的按钮不被挤出去
                 modifier = Modifier
                     .fillMaxWidth()

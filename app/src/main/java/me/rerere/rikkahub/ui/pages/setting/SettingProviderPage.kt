@@ -108,6 +108,7 @@ import me.rerere.rikkahub.ui.pages.setting.components.ProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderEditSheet
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderMascotHint
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderRequirement
+import me.rerere.rikkahub.ui.pages.setting.components.trimmedForSave
 import me.rerere.rikkahub.ui.pages.setting.components.isReadyToEnable
 import me.rerere.rikkahub.ui.pages.onboarding.MascotGlow
 import me.rerere.rikkahub.ui.pages.onboarding.MascotState
@@ -781,7 +782,7 @@ private fun AddProviderFlow(
     onAdd: (ProviderSetting) -> Unit,
 ) {
     val dialogState = useEditState<ProviderSetting> {
-        onAdd(it.copyProvider(name = it.name.trim()))
+        onAdd(it.trimmedForSave())
     }
     // Курсор сразу в поле ключа: после выбора готового провайдера это единственное, что осталось
     var focusKey by remember { mutableStateOf(false) }

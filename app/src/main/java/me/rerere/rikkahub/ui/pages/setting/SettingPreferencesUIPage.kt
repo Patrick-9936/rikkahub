@@ -37,7 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,6 +61,7 @@ import me.rerere.ui.toast.ToastType
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.hugeicons.HugeIcons
@@ -105,6 +108,7 @@ import me.rerere.rikkahub.ui.design.SurfaceSpec
 import me.rerere.rikkahub.ui.design.SurfaceTone
 import me.rerere.rikkahub.ui.modifier.HapticsProbeReport
 import me.rerere.rikkahub.ui.modifier.HapticCue
+import me.rerere.rikkahub.ui.modifier.HapticsEngineTestReport
 import me.rerere.rikkahub.ui.modifier.HapticsOutcome
 import me.rerere.rikkahub.ui.modifier.rememberAppearanceHaptics
 import me.rerere.rikkahub.ui.pages.onboarding.OnboardingEntry
@@ -132,6 +136,19 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
     val hapticsProbe = rememberAppearanceHaptics()
     var hapticsReport by remember(appearance.hapticsLevel) {
         mutableStateOf<HapticsProbeReport?>(null)
+    }
+    // Результат кнопок 8/25/100 мс: таблица «движок → результат → причина»
+    var engineReport by remember(appearance.hapticsLevel) {
+        mutableStateOf<HapticsEngineTestReport?>(null)
+    }
+    // Диагностика должна быть живой: режим звонка и системный выключатель меняются
+    // в шторке, пока экран открыт. Без тика блок показывал бы значение на момент входа.
+    var diagTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(DIAG_REFRESH_MS)
+            diagTick++
+        }
     }
 
     fun updateDisplaySetting(setting: DisplaySetting) {
@@ -339,41 +356,18 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                                 supportingContent = { Text(stringResource(appearance.hapticsLevel.testDesc())) },
                             ) {
                                 // 走的是和普通点击一样的 AppearanceHaptics.probe()：同一条
-                                // 档位判断、同一个 Vibrator，所以按下去有反应就说明整条链是通的
+                                // 档位判断、同一个 Vibrator — плюс таблица по всем движкам,
+                                // чтобы после нажатия был адрес, а не «не работает».
                                 GlassFilledTonalButton(
-                                    onClick = { scope.launch { hapticsReport = hapticsProbe.probe() } },
+                                    onClick = {
+                                        scope.launch {
+                                            engineReport = hapticsProbe.testEngines(PROBE_TEST_MS)
+                                            hapticsReport = hapticsProbe.probe()
+                                        }
+                                    },
                                 ) {
                                     Text(stringResource(R.string.setting_appearance_haptics_test_action))
                                 }
-                                // 诊断三行：有没有马达、当前档位、走的哪个引擎。
-                                // 用户看不到 logcat，这三行是「到底有没有调用」的唯一证据。
-                                Text(
-                                    text = stringResource(
-                                        R.string.haptics_diag_vibrator,
-                                        stringResource(
-                                            if (hapticsProbe.hasVibrator) R.string.haptics_diag_yes
-                                            else R.string.haptics_diag_no
-                                        ),
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = stringResource(
-                                        R.string.haptics_diag_level,
-                                        hapticsProbe.level.labelUI(),
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = stringResource(
-                                        R.string.haptics_diag_engine,
-                                        hapticsProbe.engineLabel,
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                                 val report = hapticsReport
                                 if (report != null) {
                                     Text(
@@ -381,6 +375,48 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
+                                }
+
+                                // Шесть строк диагностики — всегда на экране, а не только
+                                // после нажатия. Пока их нет, «вибрация не работает» — догадка.
+                                Text(
+                                    text = remember(diagTick, hapticsProbe, appearance.hapticsLevel) {
+                                        hapticsProbe.diagnosticLines.joinToString("\n")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+
+                                // Три длительности рядом: 8 / 25 / 100 мс. Если 8 не чувствуется,
+                                // а 100 работает — дело не в вибрации, а в длине импульса.
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    HAPTICS_TEST_DURATIONS.forEach { durationMs ->
+                                        GlassFilledTonalButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    engineReport = hapticsProbe.testEngines(durationMs)
+                                                }
+                                            },
+                                        ) {
+                                            Text(stringResource(R.string.haptics_test_duration, durationMs.toInt()))
+                                        }
+                                    }
+                                }
+                                val testReport = engineReport
+                                if (testReport != null) {
+                                    Text(
+                                        text = "Тест ${testReport.durationMs.toInt()} мс",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    // Таблица: «VibratorManager: Rejected(...)», «Vibrator: Sent(120 мс)»
+                                    testReport.lines.forEach { line ->
+                                        Text(
+                                            text = line,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                             switchItem(
@@ -828,6 +864,20 @@ private fun HapticsLevel.labelUI(): String = stringResource(
         HapticsLevel.FULL -> R.string.setting_appearance_haptics_full
     }
 )
+
+/**
+ * 8 / 25 / 100 мс — короткий, средний, длинный.
+ *
+ * Один ответ «не работает» ничего не значит: 8 мс есть в каждом нажатии, и мотор,
+ * который не успевает раскрутиться за 8 мс, отличим от мёртвого только длинным тестом.
+ */
+private val HAPTICS_TEST_DURATIONS = listOf(8L, 25L, 100L)
+
+/** «Проверить вибрацию» гоняет таблицу движков на средней длительности — так слышно и мотор, и параметр */
+private const val PROBE_TEST_MS = 25L
+
+/** Как часто перечитывать режим звонка и системный выключатель, пока экран открыт */
+private const val DIAG_REFRESH_MS = 5_000L
 
 /** 「检查震动」按钮下面那行说明：先说清楚这一档应该听到几声，按下去再对一遍 */
 private fun HapticsLevel.testDesc(): Int = when (this) {

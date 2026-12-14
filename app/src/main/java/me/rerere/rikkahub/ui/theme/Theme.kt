@@ -180,7 +180,10 @@ fun RikkahubTheme(
     // 不等的新实例会让 LocalDesign 失效，于是任何一次点击都重组整棵读它的树。
     val design = remember(appearance) { DesignTokens.of(appearance) }
 
-    // 震动器：一个 App 一个，`VibratorManager` 只在 API 31+ 存在，解析一次就够
+    // 震动器：一个 App 一个，`VibratorManager` 只在 API 31+ 存在，解析一次就够。
+    // Провайдер обязателен: без него `LocalHapticsDevice` = null, и вибрация молчит
+    // молча. Поддеревья страхуются `rememberLocalHapticsDevice()`, но корень даёт
+    // один экземпляр на всё приложение — здесь и только здесь.
     val hapticsDevice = rememberHapticsDevice()
 
     CompositionLocalProvider(

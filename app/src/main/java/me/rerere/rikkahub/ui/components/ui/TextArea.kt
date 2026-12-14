@@ -192,7 +192,10 @@ private fun FullScreenTextEditor(
     placeholder: String,
     onDismiss: () -> Unit
 ) {
-    var editingText by remember(state.text.toString()) {
+    // Ключ на state.text тут заставлял поле перечитаться и сбросить курсор, если снаружи
+    // прилетала запись в тот же TextFieldState, пока диалог открыт. Диалог создаётся заново
+    // на каждое открытие, поэтому буфер можно брать один раз.
+    var editingText by remember {
         mutableStateOf(state.text.toString())
     }
 

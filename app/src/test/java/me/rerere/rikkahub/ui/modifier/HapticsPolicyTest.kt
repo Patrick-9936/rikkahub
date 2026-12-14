@@ -139,38 +139,60 @@ class HapticsPolicyTest {
     }
 
     @Test
-    fun `diagnostics always show three lines`() {
-        val lines = hapticsStateLines(
+    fun `diagnostics always show six lines`() {
+        val lines = HapticsDiagnostics(
             hasVibrator = false,
+            hasAmplitudeControl = false,
+            ringerMode = RingerMode.SILENT,
+            hapticFeedbackEnabled = false,
             level = HapticsLevel.LIGHT,
             engine = HapticsEngine.HapticFeedback,
-        )
-        assertEquals(3, lines.size)
+        ).lines()
+        assertEquals(6, lines.size)
         assertTrue(lines[0], lines[0].contains("hasVibrator"))
         assertTrue(lines[0], lines[0].contains("нет"))
-        assertTrue(lines[1], lines[1].contains("LIGHT"))
-        assertTrue(lines[2], lines[2].contains("haptic feedback"))
+        assertTrue(lines[1], lines[1].contains("hasAmplitudeControl"))
+        // Режим звонка — причина, по которой вибрацию глушит СИСТЕМА, и её надо видеть
+        assertTrue(lines[2], lines[2].contains("ringerMode"))
+        assertTrue(lines[2], lines[2].contains("silent"))
+        assertTrue(lines[3], lines[3].contains("hapticFeedbackEnabled"))
+        assertTrue(lines[3], lines[3].contains("нет"))
+        assertTrue(lines[4], lines[4].contains("LIGHT"))
+        assertTrue(lines[5], lines[5].contains("haptic feedback"))
+    }
+
+    @Test
+    fun `unknown system switch is printed as unknown not as off`() {
+        // `null` значит «прочитать не дали», а не «выключено»: врать про причину хуже,
+        // чем признать, что причина неизвестна
+        val lines = HapticsDiagnostics(
+            hasVibrator = true,
+            hasAmplitudeControl = true,
+            ringerMode = RingerMode.UNKNOWN,
+            hapticFeedbackEnabled = null,
+            level = HapticsLevel.FULL,
+            engine = HapticsEngine.VibratorManager,
+        ).lines()
+        assertTrue(lines[3], lines[3].contains("неизвестно"))
+        assertTrue(lines[2], lines[2].contains("unknown"))
     }
 
     @Test
     fun `probe on off says the level blocked it, not that the device is silent`() {
         val report = HapticsProbeReport(
-            level = HapticsLevel.OFF,
-            hasVibrator = true,
-            engine = HapticsEngine.VibratorManager,
+            diagnostics = diagnostics(HapticsLevel.OFF, hasVibrator = true, engine = HapticsEngine.VibratorManager),
             outcomes = listOf(HapticsOutcome.Skipped, HapticsOutcome.Skipped),
         )
         assertEquals(0, report.fired)
         assertTrue(report.resultLine, report.resultLine.contains("OFF"))
+        assertEquals(6, report.stateLines.size)
     }
 
     @Test
     fun `probe on light reports one of two`() {
         val cue = cueFor(HapticKind.Confirm)
         val report = HapticsProbeReport(
-            level = HapticsLevel.LIGHT,
-            hasVibrator = true,
-            engine = HapticsEngine.VibratorManager,
+            diagnostics = diagnostics(HapticsLevel.LIGHT, hasVibrator = true, engine = HapticsEngine.VibratorManager),
             outcomes = listOf(
                 HapticsOutcome.Skipped,
                 HapticsOutcome.Sent(cue, HapticsEngine.VibratorManager),
@@ -180,6 +202,19 @@ class HapticsPolicyTest {
         assertTrue(report.resultLine, report.resultLine.contains("1 из 2"))
         assertTrue(report.resultLine, report.resultLine.contains("Отправлено"))
     }
+
+    private fun diagnostics(
+        level: HapticsLevel,
+        hasVibrator: Boolean,
+        engine: HapticsEngine,
+    ) = HapticsDiagnostics(
+        hasVibrator = hasVibrator,
+        hasAmplitudeControl = false,
+        ringerMode = RingerMode.NORMAL,
+        hapticFeedbackEnabled = true,
+        level = level,
+        engine = engine,
+    )
 
     @Test
     fun `every outcome has a human readable line`() {

@@ -20,7 +20,14 @@ val LocalAppearance = compositionLocalOf { AppearanceSetting.DEFAULT }
 /** 动画倍率，1 = 主题默认，0 = 瞬时。按压/数字滚动/骨架屏都读它。 */
 val LocalMotionScale = compositionLocalOf { 1f }
 
-/** 震动反馈强度，按压组件和发送按钮读它。 */
+/**
+ * 震动反馈强度，按压组件和发送按钮读它。
+ *
+ * 这是从 [LocalAppearance] 派生的便捷读取点；分发层（`rememberAppearanceHaptics`）
+ * 直接读 `LocalAppearance.current.hapticsLevel` —— 唯一真相源。
+ * 默认 OFF：没有提供者的子树直接沉默，而这一点会在诊断六行里显示成
+ * 「уровень: OFF」，不会被误读成马达坏了。
+ */
 val LocalHapticsLevel = compositionLocalOf { HapticsLevel.OFF }
 
 /**
@@ -29,6 +36,10 @@ val LocalHapticsLevel = compositionLocalOf { HapticsLevel.OFF }
  * 用 static 版本：这个对象一次解析、永不变化，读到它的组合不需要因为它的「更新」失效
  * （它也不会更新）。解析本身有成本（`VibratorManager` / 系统服务），所以由主题在根部
  * 提供，页面和控件只读 [LocalHapticsDevice]。
+ *
+ * 值为 `null` 是「没有提供者」，不是「没有马达」：读者走
+ * `rememberLocalHapticsDevice()`，它在没有提供者时自己从 `LocalContext` 解析，
+ * и «нет провайдера» не превращается в молчаливую вибрацию.
  */
 val LocalHapticsDevice = staticCompositionLocalOf<HapticsDevice?> { null }
 

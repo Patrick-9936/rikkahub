@@ -354,7 +354,9 @@ private fun ResponseStreamRetrySettingItem(
     settings: Settings,
     vm: SettingVM,
 ) {
-    var maxRetries by remember(settings.responseStreamMaxRetries) {
+    // Буфер поля живёт сам по себе: ключ на значение из настроек заставлял поле
+    // перезаписываться эхом стора посреди набора (набрал «05» — осталось «5», курсор в конец)
+    var maxRetries by remember {
         mutableStateOf(settings.responseStreamMaxRetries.toString())
     }
 
@@ -416,13 +418,15 @@ private fun AutoCompactionSettingItem(
     var threshold by remember(settings.autoCompactionThresholdPercent) {
         mutableFloatStateOf(settings.autoCompactionThresholdPercent.toFloat())
     }
-    var tokenThreshold by remember(settings.autoCompactionThresholdTokensK) {
+    // Буферы полей не пересоздаются по значению из настроек: эхо стора приходит на кадр
+    // позже набора и раньше выдёргивало из поля уже набранное (курсор прыгал назад)
+    var tokenThreshold by remember {
         mutableStateOf(settings.autoCompactionThresholdTokensK.toString())
     }
-    var compactionTargetTokensK by remember(settings.contextCompactionTargetTokensK) {
+    var compactionTargetTokensK by remember {
         mutableStateOf(settings.contextCompactionTargetTokensK?.toString().orEmpty())
     }
-    var keepRecentToolCalls by remember(settings.autoCompactionKeepRecentToolCalls) {
+    var keepRecentToolCalls by remember {
         mutableStateOf(settings.autoCompactionKeepRecentToolCalls.toString())
     }
 

@@ -166,7 +166,7 @@ fun SettingAboutPage() {
                         )
 
                         Text(
-                            text = "RikkaHub",
+                            text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.headlineLargeEmphasized.copy(
                                 fontWeight = FontWeight.Black,
                             ),
@@ -210,15 +210,22 @@ fun SettingAboutPage() {
                             headlineContent = { Text(stringResource(R.string.about_page_website)) },
                         )
                         item(
-                            onClick = { context.openUrl("https://github.com/ExTV/rikkahub-agent") },
+                            onClick = { context.openUrl("https://github.com/Patrick-9936/rikkahub-agent") },
                             leadingContent = { CardGroupIcon(HugeIcons.Github, containerColor = containerColor, contentColor = contentColor) },
-                            supportingContent = { Text("https://github.com/ExTV/rikkahub-agent") },
+                            supportingContent = { Text("https://github.com/Patrick-9936/rikkahub-agent") },
                             headlineContent = { Text(stringResource(R.string.about_page_github)) },
                         )
+                        // Upstream отдельной строкой: лицензия и чат-клиент — его, форк сверху
                         item(
-                            onClick = { context.openUrl("https://github.com/ExTV/rikkahub-agent/blob/master/LICENSE") },
+                            onClick = { context.openUrl("https://github.com/rikkahub/rikkahub") },
+                            leadingContent = { CardGroupIcon(HugeIcons.Earth, containerColor = containerColor, contentColor = contentColor) },
+                            supportingContent = { Text("https://github.com/rikkahub/rikkahub") },
+                            headlineContent = { Text("RikkaHub") },
+                        )
+                        item(
+                            onClick = { context.openUrl("https://github.com/Patrick-9936/rikkahub/blob/master/LICENSE") },
                             leadingContent = { CardGroupIcon(HugeIcons.File02, containerColor = containerColor, contentColor = contentColor) },
-                            supportingContent = { Text("https://github.com/ExTV/rikkahub-agent/blob/master/LICENSE") },
+                            supportingContent = { Text("https://github.com/Patrick-9936/rikkahub/blob/master/LICENSE") },
                             headlineContent = { Text(stringResource(R.string.about_page_license)) },
                         )
                     }

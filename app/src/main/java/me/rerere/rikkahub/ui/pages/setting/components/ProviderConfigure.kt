@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -332,6 +333,40 @@ private fun String.normalizePath(): String {
 
 private fun String.isValidBaseUrl(): Boolean = this.toHttpUrlOrNull() != null
 
+/**
+ * Обрезка краёв у текстовых полей провайдера — один раз, на сохранении.
+ *
+ * Раньше trim() стоял в onValueChange каждого поля: пробел, набранный в конце имени или
+ * адреса, исчезал сразу после ввода, строка становилась короче, и курсор прыгал в конец —
+ * набор шёл «назад». Поле теперь показывает ровно то, что набрано, а лишние края срезаются
+ * здесь, когда значение уходит в настройки.
+ */
+internal fun ProviderSetting.trimmedForSave(): ProviderSetting =
+    when (val named = copyProvider(name = name.trim())) {
+        is ProviderSetting.OpenAI -> named.copy(
+            apiKey = named.apiKey.trim(),
+            baseUrl = named.baseUrl.trim(),
+            chatCompletionsPath = named.chatCompletionsPath.trim(),
+            responsesPath = named.responsesPath.trim(),
+        )
+
+        is ProviderSetting.Claude -> named.copy(
+            apiKey = named.apiKey.trim(),
+            baseUrl = named.baseUrl.trim(),
+        )
+
+        is ProviderSetting.Google -> named.copy(
+            apiKey = named.apiKey.trim(),
+            baseUrl = named.baseUrl.trim(),
+            serviceAccountEmail = named.serviceAccountEmail.trim(),
+            privateKey = named.privateKey.trim(),
+            location = named.location.trim(),
+            projectId = named.projectId.trim(),
+        )
+
+        else -> named
+    }
+
 private const val OPENAI_OFFICIAL_HOST = "api.openai.com"
 private const val GOOGLE_OFFICIAL_HOST = "generativelanguage.googleapis.com"
 private const val CLAUDE_OFFICIAL_HOST = "api.anthropic.com"
@@ -377,6 +412,15 @@ private fun CardGroupScope.textFieldItem(
         onValueChange = onValueChange,
         modifier = Modifier
             .fillMaxWidth()
+            // Края подрезаем на выходе из поля, а не на каждом символе: trim() в
+            // onValueChange съедал только что набранный пробел, строка становилась короче
+            // и курсор прыгал в конец — набор «шёл назад»
+            .onFocusChanged { focus ->
+                if (!focus.isFocused) {
+                    val trimmed = value.trim()
+                    if (trimmed != value) onValueChange(trimmed)
+                }
+            }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
         enabled = enabled,
         isError = isError,
@@ -445,7 +489,8 @@ private fun CardGroupScope.apiKeyItem(
     textFieldItem(
         label = R.string.setting_provider_page_api_key,
         value = apiKey,
-        onValueChange = { onValueChange(it.trim()) },
+        // Без trim(): ключ, вставленный с переводом строки в конце, подрежется при уходе из поля
+        onValueChange = onValueChange,
         secret = true,
         maxLines = 3,
         focusRequester = focusRequester,
@@ -577,7 +622,7 @@ private fun ProviderConfigureOpenAI(
         textFieldItem(
             label = R.string.setting_provider_page_api_base_url,
             value = provider.baseUrl,
-            onValueChange = { onEdit(provider.copy(baseUrl = it.trim())) },
+            onValueChange = { onEdit(provider.copy(baseUrl = it)) },
             isError = provider.baseUrl.isNotBlank() && !provider.baseUrl.isValidBaseUrl(),
             trailingIcon = resetBaseUrlButton(provider) {
                 onEdit(provider.copy(baseUrl = provider.defaultBaseUrlForReset()))
@@ -589,9 +634,9 @@ private fun ProviderConfigureOpenAI(
             onValueChange = {
                 onEdit(
                     if (provider.useResponseApi) {
-                        provider.copy(responsesPath = it.trim())
+                        provider.copy(responsesPath = it)
                     } else {
-                        provider.copy(chatCompletionsPath = it.trim())
+                        provider.copy(chatCompletionsPath = it)
                     }
                 )
             },
@@ -640,9 +685,6 @@ private fun OpenRouterRoutingSection(
     routing: OpenRouterRouting,
     onChange: (OpenRouterRouting) -> Unit,
 ) {
-    fun listToText(list: List<String>) = list.joinToString(", ")
-    fun textToList(text: String) = text.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-
     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
     Text("OpenRouter routing", style = MaterialTheme.typography.titleSmall)
 
@@ -674,32 +716,28 @@ private fun OpenRouterRoutingSection(
         }
     }
 
-    OutlinedTextField(
-        value = listToText(routing.order),
-        onValueChange = { onChange(routing.copy(order = textToList(it))) },
-        label = { Text("Provider order (slugs, comma-separated)") },
+    CommaListField(
+        items = routing.order,
+        onItemsChange = { onChange(routing.copy(order = it)) },
+        label = "Provider order (slugs, comma-separated)",
         placeholder = { Text("anthropic, google-vertex") },
-        modifier = Modifier.fillMaxWidth(),
     )
-    OutlinedTextField(
-        value = listToText(routing.only),
-        onValueChange = { onChange(routing.copy(only = textToList(it))) },
-        label = { Text("Only these providers") },
-        modifier = Modifier.fillMaxWidth(),
+    CommaListField(
+        items = routing.only,
+        onItemsChange = { onChange(routing.copy(only = it)) },
+        label = "Only these providers",
     )
-    OutlinedTextField(
-        value = listToText(routing.ignore),
-        onValueChange = { onChange(routing.copy(ignore = textToList(it))) },
-        label = { Text("Ignore these providers") },
-        modifier = Modifier.fillMaxWidth(),
+    CommaListField(
+        items = routing.ignore,
+        onItemsChange = { onChange(routing.copy(ignore = it)) },
+        label = "Ignore these providers",
     )
-    OutlinedTextField(
-        value = listToText(routing.fallbackModels),
-        onValueChange = { onChange(routing.copy(fallbackModels = textToList(it))) },
-        label = { Text("Fallback models (ids, comma-separated)") },
+    CommaListField(
+        items = routing.fallbackModels,
+        onItemsChange = { onChange(routing.copy(fallbackModels = it)) },
+        label = "Fallback models (ids, comma-separated)",
         placeholder = { Text("anthropic/claude-sonnet-4.5, deepseek/deepseek-chat") },
         supportingText = { Text("Tried in order when the primary model is down, rate-limited, or refuses") },
-        modifier = Modifier.fillMaxWidth(),
     )
 
     RoutingToggle("Allow fallbacks beyond the list", routing.allowFallbacks) {
@@ -767,13 +805,60 @@ private fun OpenRouterRoutingSection(
         )
     }
 
-    OutlinedTextField(
-        value = listToText(routing.quantizations),
-        onValueChange = { onChange(routing.copy(quantizations = textToList(it))) },
-        label = { Text("Quantizations (e.g. fp8, fp16)") },
-        modifier = Modifier.fillMaxWidth(),
+    CommaListField(
+        items = routing.quantizations,
+        onItemsChange = { onChange(routing.copy(quantizations = it)) },
+        label = "Quantizations (e.g. fp8, fp16)",
     )
 }
+
+// Список строк, набранный через запятую.
+//
+// Поле показывает ровно набранный текст, наружу уходит разобранный список. Раньше значение
+// шло в обе стороны сразу (value = listToText(list), onValueChange = list -> textToList(it)):
+// хвостовая запятая разбиралась в пустой элемент, отфильтровывалась, и символ исчезал из
+// поля вместе с позицией курсора — запятую было не набрать.
+@Composable
+private fun CommaListField(
+    items: List<String>,
+    onItemsChange: (List<String>) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    placeholder: (@Composable () -> Unit)? = null,
+    supportingText: (@Composable () -> Unit)? = null,
+) {
+    var text by remember { mutableStateOf(items.toCommaText()) }
+    // Снаружи пришло другое значение (сброс, смена провайдера) — подхватываем. Своё эхо
+    // после разбора списка не возвращаем: пока идёт набор, источник правды — текст в поле.
+    LaunchedEffect(items) {
+        val external = items.toCommaText()
+        if (external != text.toCommaList().toCommaText()) text = external
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { typed ->
+            text = typed
+            onItemsChange(typed.toCommaList())
+        },
+        label = { Text(label) },
+        placeholder = placeholder,
+        supportingText = supportingText,
+        // Канонический вид («a, b» вместо «a ,b») — когда поле отпустили
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged { focus ->
+                if (!focus.isFocused) {
+                    val canonical = text.toCommaList().toCommaText()
+                    if (canonical != text) text = canonical
+                }
+            },
+    )
+}
+
+private fun List<String>.toCommaText(): String = joinToString(", ")
+
+private fun String.toCommaList(): List<String> =
+    split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
 @Composable
 private fun RoutingToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
@@ -947,7 +1032,7 @@ private fun ProviderConfigureClaude(
         textFieldItem(
             label = R.string.setting_provider_page_api_base_url,
             value = provider.baseUrl,
-            onValueChange = { onEdit(provider.copy(baseUrl = it.trim())) },
+            onValueChange = { onEdit(provider.copy(baseUrl = it)) },
             isError = provider.baseUrl.isNotBlank() && !provider.baseUrl.isValidBaseUrl(),
             trailingIcon = resetBaseUrlButton(provider) {
                 onEdit(provider.copy(baseUrl = provider.defaultBaseUrlForReset()))
@@ -1029,7 +1114,7 @@ private fun ProviderConfigureGoogle(
             textFieldItem(
                 label = R.string.setting_provider_page_api_base_url,
                 value = provider.baseUrl,
-                onValueChange = { onEdit(provider.copy(baseUrl = it.trim())) },
+                onValueChange = { onEdit(provider.copy(baseUrl = it)) },
                 isError = provider.baseUrl.isNotBlank() && (
                     !provider.baseUrl.isValidBaseUrl() || !provider.baseUrl.endsWith("/v1beta")
                     ),
@@ -1078,12 +1163,12 @@ private fun ProviderConfigureGoogle(
             textFieldItem(
                 label = R.string.setting_provider_page_service_account_email,
                 value = provider.serviceAccountEmail,
-                onValueChange = { onEdit(provider.copy(serviceAccountEmail = it.trim())) },
+                onValueChange = { onEdit(provider.copy(serviceAccountEmail = it)) },
             )
             textFieldItem(
                 label = R.string.setting_provider_page_private_key,
                 value = provider.privateKey,
-                onValueChange = { onEdit(provider.copy(privateKey = it.trim())) },
+                onValueChange = { onEdit(provider.copy(privateKey = it)) },
                 secret = true,
                 minLines = 3,
                 maxLines = 6,
@@ -1092,12 +1177,12 @@ private fun ProviderConfigureGoogle(
             textFieldItem(
                 label = R.string.setting_provider_page_location,
                 value = provider.location,
-                onValueChange = { onEdit(provider.copy(location = it.trim())) },
+                onValueChange = { onEdit(provider.copy(location = it)) },
             )
             textFieldItem(
                 label = R.string.setting_provider_page_project_id,
                 value = provider.projectId,
-                onValueChange = { onEdit(provider.copy(projectId = it.trim())) },
+                onValueChange = { onEdit(provider.copy(projectId = it)) },
             )
         }
     }
@@ -1122,7 +1207,7 @@ private fun ColumnScope.ProviderConfigureAICore(
 
     OutlinedTextField(
         value = provider.name,
-        onValueChange = { onEdit(provider.copy(name = it.trim())) },
+        onValueChange = { onEdit(provider.copy(name = it)) },
         label = { Text(stringResource(id = R.string.setting_provider_page_name)) },
         modifier = Modifier.fillMaxWidth(),
         maxLines = 3,
@@ -1203,7 +1288,7 @@ private fun ColumnScope.ProviderConfigureLiteRT(
 
     OutlinedTextField(
         value = provider.name,
-        onValueChange = { onEdit(provider.copy(name = it.trim())) },
+        onValueChange = { onEdit(provider.copy(name = it)) },
         label = { Text(stringResource(id = R.string.setting_provider_page_name)) },
         modifier = Modifier.fillMaxWidth(),
         maxLines = 3,
@@ -1461,7 +1546,7 @@ private fun ColumnScope.ProviderConfigureLlamaCpp(
 
     OutlinedTextField(
         value = provider.name,
-        onValueChange = { onEdit(provider.copy(name = it.trim())) },
+        onValueChange = { onEdit(provider.copy(name = it)) },
         label = { Text(stringResource(id = R.string.setting_provider_page_name)) },
         modifier = Modifier.fillMaxWidth(),
         maxLines = 3,

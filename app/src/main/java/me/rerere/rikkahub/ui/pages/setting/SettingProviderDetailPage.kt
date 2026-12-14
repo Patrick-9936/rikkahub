@@ -149,6 +149,7 @@ import me.rerere.rikkahub.ui.pages.setting.components.GeminiProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.GrokProviderConfigure
 import me.rerere.rikkahub.ui.pages.setting.components.ProviderConnectionTestDialog
 import me.rerere.rikkahub.ui.pages.setting.components.SettingProviderQuotaQuery
+import me.rerere.rikkahub.ui.pages.setting.components.trimmedForSave
 import me.rerere.rikkahub.ui.pages.setting.components.isReadyToEnable
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.ui.theme.extendColors
@@ -390,7 +391,7 @@ private fun SettingProviderConfigPage(
                         // Сохраняем то, что уже набрано, и только потом уходим: иначе введённый
                         // ключ потеряется вместе с экраном
                         val providerToSave: ProviderSetting = internalProvider
-                        onEdit(providerToSave.copyProvider(name = providerToSave.name.trim()))
+                        onEdit(providerToSave.trimmedForSave())
                         onWizardContinue()
                     }
                 )
@@ -456,7 +457,7 @@ private fun SettingProviderConfigPage(
                 Button(
                     onClick = {
                         val providerToSave: ProviderSetting = internalProvider
-                        onEdit(providerToSave.copyProvider(name = providerToSave.name.trim()))
+                        onEdit(providerToSave.trimmedForSave())
                     }
                 ) {
                     Row(
@@ -488,7 +489,7 @@ private fun SettingProviderConfigPage(
                 // Проверка прошла — если провайдер был выключен, включаем его сами:
                 // «соединение работает, но выключено» — это загадка, а не настройка
                 if (!internalProvider.enabled) {
-                    onEdit(internalProvider.copyProvider(name = internalProvider.name.trim()))
+                    onEdit(internalProvider.trimmedForSave())
                 }
             },
         )
@@ -739,7 +740,10 @@ private fun ModelSettingsForm(
                             value = model.modelId,
                             onValueChange = {
                                 if (!isEdit) {
-                                    setModelId(it.trim())
+                                    // Без trim() на каждом символе: пробел в идентификаторе —
+                                    // всё равно ошибка, но подрезаем его при сохранении,
+                                    // а не выдёргиваем из поля на нажатии
+                                    setModelId(it)
                                 }
                             },
                             label = { Text(stringResource(R.string.setting_provider_page_model_id)) },
@@ -1390,7 +1394,7 @@ private fun ModelCard(
     parentProvider: ProviderSetting
 ) {
     val dialogState = useEditState<Model> {
-        onEdit(it.copy(displayName = it.displayName.trim()))
+        onEdit(it.copy(modelId = it.modelId.trim(), displayName = it.displayName.trim()))
     }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
@@ -1748,7 +1752,7 @@ private fun ProviderOverrideSettings(
                         }
                         Button(
                             onClick = {
-                                onUpdateProviderOverride(internalProvider.copyProvider(name = internalProvider.name.trim()))
+                                onUpdateProviderOverride(internalProvider.trimmedForSave())
                                 showProviderConfig = false
                                 editingProvider = null
                             },

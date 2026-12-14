@@ -63,12 +63,29 @@ data/ai/        GenerationLoop (адаптер над runAgent), agent/ (гва�
 
 - `ui/pages/` — экраны по папкам: `chat/`, `setting/`, `extensions/`, `onboarding/`, `history/`.
 - `ui/components/` — общие компоненты; `ui/components/ui/` — база (`CardGroup`, `GlassDialog`,
-  `GlassSheet`).
+  `GlassSheet`) и drop-in обёртки стекла: `GlassButtons.kt` (`GlassButton`, `GlassFilledTonalButton`,
+  `GlassOutlinedButton`, `GlassTextButton`, `GlassFab`, `GlassExtendedFab`, `GlassIconButton`,
+  `GlassFilledTonalIconButton`), `GlassControls.kt` (`GlassSwitch`, `GlassFilterChip`),
+  `GlassMenus.kt` (`GlassDropdownMenu`, `GlassSnackbar`, `GlassSnackbarHost`). Сигнатуры повторяют
+  Material, поэтому замена — одна строка, а не переписывание экрана.
 - `ui/theme/` — тема: `Theme.kt` (`MaterialExpressiveTheme`), `Color.kt`, `Type.kt`, `Motion.kt`,
   `Corner.kt`, `Contrast.kt`, `PresetTheme.kt`.
 
 `LocalAppearance` (текущий `AppearanceSetting`) и `LocalDesign` (собранные токены) провайдятся в
 `Theme.kt`. Всё, что рисует поверхность, читает токены, а не настройки напрямую.
+
+Две грабли, на которые уже наступали:
+
+- **`CardGroup(content)` — не composable-лямбда**, а обычная `CardGroupScope.() -> Unit`: она
+  просто наполняет список элементов. Вызов `@Composable`-функции прямо в `content` роняет сборку.
+  Композаблы живут внутри `item(...)`, `switchItem(...)` и их `headlineContent` / `supportingContent`
+  / `trailingContent`, либо такой лямбдой, переданной параметром с типом `@Composable () -> Unit`.
+  Практический случай: чтение буфера обмена и плашку «вставить» вынесли из `apiKeyItem` наружу.
+- **`OverlayHost` — только внутри `CompositionLocalProvider`.** Слот компонуется в области хоста и
+  провайдеры, объявленные ниже по дереву, не наследует: `LocalToaster` объявлен как
+  `staticCompositionLocalOf { error(...) }`, и хост выше провайдера роняет приложение на
+  `IllegalStateException: Not provided`. Место — сразу после `TTSController()`, вокруг `Box` с
+  `NavDisplay` (см. `RouteActivity.kt`).
 
 ## Дизайн-система
 
@@ -79,7 +96,10 @@ data/ai/        GenerationLoop (адаптер над runAgent), agent/ (гва�
 - `SurfaceRenderer.kt` — как язык рисует поверхность (`Material3SurfaceRenderer`,
   `MinimalSurfaceRenderer`).
 - `Background.kt` — `DesignBackground` и `MeshBackground` (градиент + четыре радиальных пятна).
-- `OverlayHost.kt` — окно поверх контента для шитов и диалогов; держит инсеты и бэк-навигацию.
+- `OverlayHost.kt` — портал оверлеев: единое окно поверх контента для шитов и диалогов, держит
+  инсеты, бэк-навигацию и высоту с учётом IME. Снаружи читается через `LocalOverlayHost`; шит
+  попадает в него только с `useOverlayHost = true` (`GlassModalBottomSheet`, `GlassDialog`).
+  Правило — хост живёт **внутри** `CompositionLocalProvider`, см. «Две грабли» выше.
 - `DesignSurface.kt` — обёртка поверхности, которая спрашивает рендерер.
 
 Скругления — не dp в токенах, а множитель (`ShapeTokens.cornerScaleBase`), который
@@ -94,7 +114,11 @@ data/ai/        GenerationLoop (адаптер над runAgent), agent/ (гва�
   (`OFF/BARS/SURFACES/FULL`) × `glassLevel` (0–3) → `GlassPaint`. Компоненты спрашивают только его.
 - `LiquidGlass.kt` / `LiquidGlassShader.kt` — AGSL-шейдер преломления, SDF-нормаль, дисперсия,
   specular. Источник шейдера — Kotlin-строка, не `res/raw`: `BackdropEffectScope` не имеет `Context`.
-- `GlassLevels.kt` — таблицы уровней и целей (`GlassTarget`).
+- `GlassLevels.kt` — таблицы уровней и целей (`GlassTarget`: `BAR`, `PANEL`, `CARD`, `BUTTON`,
+  `CONTROL`, `LIST_ITEM`). `CONTROL` — кнопки, переключатели, чипы, строки меню: уровень до 2 и
+  paint всегда `TINT`, сэмпширующего слота у него нет структурно. Это осознанно, не заглушка:
+  контролов на экране десятки, квота кадра уходит карточкам. На контролах стекло = тинт + кромка +
+  specular, и в KDoc так и написано — не называть это преломлением.
 - `SceneBackdrop.kt` — **два** снапшота: `chrome` (панели) и `page` (фон под контентом).
 - `GlassLitEffect.kt`, `GlassSurface.kt` — lit-эффект для поверхностей без снапшота и обёртка.
 
@@ -106,6 +130,10 @@ AGSL требует API 33+ (`glassSupportsRuntimeShader`), ниже — дег�
 
 - `data/datastore/AppearanceSetting.kt` — все поля, диапазоны, `normalized()`, `withProfileOf()`.
 - `ui/pages/setting/SettingPreferencesUIPage.kt` — экран «Оформление», слайдеры и предпросмотр.
+- `ui/modifier/Feedback.kt` — виброотклик: `VibratorManager` первым, `Vibrator` вторым, `HapticsEngine`
+  (`VibratorManager` / `Vibrator` / нет) и строки диагностики для настроек. `performHapticFeedback`
+  остался вторичным путём: это канал системных откликов касания, MIUI/OneUI/ColorOS фильтруют его
+  для сторонних приложений и молчат без ошибки — не возвращать его основным.
 
 Правила, которые легко нарушить:
 
@@ -119,6 +147,10 @@ AGSL требует API 33+ (`glassSupportsRuntimeShader`), ниже — дег�
 `ui/pages/onboarding/`: `OnboardingScreen` (шаги `Welcome → Language → Appearance → Providers →
 Check → Done`), `RikkaMascot` (маскот на Canvas), `OnboardingChecks` (проверки), `OnboardingEntry`
 (вход из настроек), `OnboardingStore` (прогресс).
+
+Маскот используется и вне мастера — `MascotState` (`Idle`, `Thinking`, `Pointing`, `Happy`, …)
+меняется по ситуации. Пустое состояние провайдеров (`ProviderEmptyState` в `SettingProviderPage.kt`)
+говорит той же фразой, что шаг мастера: одно состояние — одна реплика, где бы человек её ни увидел.
 
 ## Понятия
 
