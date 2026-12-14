@@ -115,7 +115,9 @@ class HapticCue internal constructor(
      * «вибрация не работает» оказывается отказом не системы, а нашего собственного вызова.
      */
     fun toEffect(amplitudeControl: Boolean = true): VibrationEffect = when {
-        !amplitudeControl && isOneShot -> VibrationEffect.createOneShot(timings[1])
+        // без контроля амплитуды просим дефолтную: one-arg перегрузки у createOneShot нет
+        !amplitudeControl && isOneShot ->
+            VibrationEffect.createOneShot(timings[1], VibrationEffect.DEFAULT_AMPLITUDE)
         !amplitudeControl -> VibrationEffect.createWaveform(timings, NO_REPEAT)
         isOneShot -> VibrationEffect.createOneShot(timings[1], amplitudes[1])
         else -> VibrationEffect.createWaveform(timings, amplitudes, NO_REPEAT)
