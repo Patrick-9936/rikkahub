@@ -32,8 +32,12 @@ import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
  * и из чужого окна их не достать: сэмплировать нечего. Поэтому здесь честно **тинт + кромка
  * + specular** (а на 2–3 уровне — ещё и «только свет» шейдером через `litOptics` у PANEL),
  * но никакого преломления и цветных каёмочек: их физически не из чего посчитать.
- * Пиксели под меню при этом реально видны — Popup-окно прозрачное, полупрозрачный контейнер
- * показывает страницу под собой. Это «матовое стекло без линзы», и назвать его линзой нельзя.
+ *
+ * Подложка при этом **почти непрозрачная**: Popup-окно прозрачное, под меню лежит текст
+ * сообщения, и «честная» полупрозрачность стекла читается не как стекло, а как сломанный
+ * интерфейс — строки просвечивают сквозь пункты. Стекло здесь остаётся только кромкой и
+ * бликом (тинт выключен, см. [MENU_BACKDROP_ALPHA]); прозрачность ему отдавать нечего:
+ * линзы в чужом окне всё равно нет.
  *
  * ── Снекбар ──
  *
@@ -44,27 +48,25 @@ import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
  * а не про вкус: инверсная пара `inverseSurface`/`inverseOnSurface` на 0.35 даёт ~2.4:1.
  */
 
-/** Потолок заливки Popup-поверхностей (меню, диалог в чужом окне): см. popoverScale */
-private const val MAX_POPOVER_TINT_ALPHA: Float = 0.35f
+/**
+ * Плотность подложки меню. 0.97 — минимум, при котором пункт не спорит с текстом под меню;
+ * остальные 3% оставлены не ради эффекта, а чтобы меню не выглядело вырезанным из бумаги.
+ */
+private const val MENU_BACKDROP_ALPHA: Float = 0.97f
+
+/**
+ * Доля стеклянного тинта поверх подложки меню. 0 — тинт не рисуется вовсе.
+ *
+ * Меню — единственная поверхность, где тинт не нужен: плотную заливку уже держит M3-Surface,
+ * а второй слой краски только темнил бы её. Кромка и specular от тинта не зависят, поэтому
+ * «стеклянность» на меню остаётся ровно там, где она читается, — на контуре.
+ */
+private const val MENU_GLASS_TINT_SHARE: Float = 0f
 
 /** Во сколько раз поднять заливку, чтобы она была не ниже [min]. Та же логика, что у кнопок. */
 private fun denseScale(policy: GlassPolicy, target: GlassTarget, min: Float): Float {
     val alpha = policy.tintAlphaFor(target)
     return if (alpha <= 0f) 1f else (min / alpha).coerceAtLeast(1f)
-}
-
-/**
- * Потолок заливки для Popup-поверхности: **не плотнее** [max].
- *
- * Меню — это плёнка, которая должна читаться как стекло, а не как тёмная плита поверх
- * такого же по яркости фона. Поднимать ей плотность (старые 0.72) бессмысленно ещё и потому,
- * что пиксели под меню и так настоящие: Popup-окно прозрачное, а собственного сэмплирования
- * у него нет. Читаемость держат кромка, «срез» сверху и сама M3-подложка `containerColor`.
- */
-private fun popoverScale(policy: GlassPolicy, target: GlassTarget, max: Float): Float {
-    val alpha = policy.tintAlphaFor(target)
-    if (alpha <= 0f) return 1f
-    return (max / alpha).coerceAtMost(1f)
 }
 
 /**
@@ -91,6 +93,15 @@ fun GlassDropdownMenu(
     val target = GlassTarget.PANEL
     val glassOn = policy.isActiveFor(target)
 
+    // Подложка меню: при включённом стекле — `surfaceContainerHigh` на 0.97, то есть пункт
+    // перекрывает текст под собой (3% остаются ради того, чтобы меню не выглядело наклейкой).
+    // Всё, что «стеклянного» остаётся, рисуется поверх этой заливки как кромка и блик.
+    val backdrop = if (glassOn) {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = MENU_BACKDROP_ALPHA)
+    } else {
+        containerColor
+    }
+
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
@@ -98,17 +109,17 @@ fun GlassDropdownMenu(
             target = target,
             shape = shape,
             policy = policy,
-            containerColor = containerColor,
-            // Потолок 0.35: меню не должно быть плотнее фона вокруг. Под ним настоящие
-            // пиксели страницы (Popup прозрачный), поэтому прозрачность здесь не «пустота»,
-            // а честное отсутствие линзы — см. комментарий к popoverScale.
-            tintAlphaScale = popoverScale(policy, target, MAX_POPOVER_TINT_ALPHA),
+            containerColor = backdrop,
+            // Тинт выключен: плотность держит подложка, второй слой краски только темнил бы её.
+            // Кромка и specular от тинта не зависят — «стеклянность» остаётся на контуре.
+            tintAlphaScale = MENU_GLASS_TINT_SHARE,
             dropShadow = glassOn,
         ),
         offset = offset,
         scrollState = scrollState,
         shape = shape,
-        containerColor = policy.containerColorFor(target, containerColor),
+        // Пока стекла нет — ровно M3: прежний containerColor и прежний tonalElevation.
+        containerColor = if (glassOn) backdrop else policy.containerColorFor(target, containerColor),
         // tonalElevation рисует поверх контейнера свой слой — он бы закрасил стекло
         tonalElevation = if (glassOn) 0.dp else MenuDefaults.TonalElevation,
         content = content,

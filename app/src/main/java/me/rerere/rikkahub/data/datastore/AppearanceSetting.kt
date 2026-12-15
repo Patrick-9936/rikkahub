@@ -23,10 +23,11 @@ data class AppearanceSetting(
     /** 0 = 关闭；1..3 = 玻璃强度（倒角折射 + 色散），需要 API 33+ */
     val glassLevel: Int = 0,
     /**
-     * 玻璃覆盖到哪些表面。默认 [GlassScope.BARS]：只有顶栏胶囊和输入面板，
-     * 和引入这个设置之前的行为一模一样，不会因为升级突然变重。
+     * 玻璃覆盖到哪些表面。默认 [GlassScope.OFF]：玻璃是「主动开启」的选项，装完就是干净的 M3，
+     * 不动这一项就一层玻璃也不会画，也不会录页面快照（见 `GlassPolicy.recordingSnapshot`）。
+     * 打开只有三个入口：语言切成 Liquid Glass、走一遍首启向导、或手动改这一项。
      */
-    val glassScope: GlassScope = GlassScope.BARS,
+    val glassScope: GlassScope = GlassScope.OFF,
     /** 0 = 普通，1 = 高对比度（文字/描边更硬） */
     val contrastLevel: Float = 0f,
     /** 界面文字统一使用等宽数字（tnum），数字滚动时宽度不跳 */
@@ -119,17 +120,33 @@ internal val DesignLanguage.profile: AppearanceProfile
  * 规则只有一条：**值属于用户，语言只决定怎么解释它**。所以只补写仍然等于默认值的字段，
  * 用户手动拖过的圆角、开过的玻璃等级原样留下。同一个语言重复调用是幂等的。
  *
+ * 唯一的例外是**没有玻璃的语言**：切过去一定把 [glassLevel] / [glassScope] 归零。
+ * 这里「值属于用户」让位给「切换必须诚实」—— 语言里没有玻璃，屏幕上还留着玻璃层，
+ * 页面还在为它录背景快照（见 `GlassPolicy.recordingSnapshot`），就是「切回了 Material 3，
+ * 界面还是坏的」那个 bug 本身。档位不算丢：切回 Liquid Glass 时推荐档位会重新写进去。
+ *
  * 只能从 UI 的切换动作里调（`updateAppearance { it.withProfileOf(language) }`），
  * 绝不能在 [normalized] 里调：那样「重置成默认」和「应用档位」会在每次读盘时互相打。
  */
 internal fun AppearanceSetting.withProfileOf(language: DesignLanguage): AppearanceSetting {
-    if (profileAppliedFor == language) return this
     val defaults = AppearanceSetting.DEFAULT
+    val glassIsOff = glassLevel == defaults.glassLevel && glassScope == defaults.glassScope
+    // 语言没变、玻璃也确实关着 —— 没有要补的字段
+    if (profileAppliedFor == language && (language.supportsGlass || glassIsOff)) return this
     val target = language.profile
     return copy(
         cornerScale = if (cornerScale == defaults.cornerScale) target.cornerScale else cornerScale,
-        glassLevel = if (glassLevel == defaults.glassLevel) target.glassLevel else glassLevel,
-        glassScope = if (glassScope == defaults.glassScope) target.glassScope else glassScope,
+        glassLevel = when {
+            // 没有玻璃的语言：档位只有一个合法值
+            !language.supportsGlass -> 0
+            glassLevel == defaults.glassLevel -> target.glassLevel
+            else -> glassLevel
+        },
+        glassScope = when {
+            !language.supportsGlass -> GlassScope.OFF
+            glassScope == defaults.glassScope -> target.glassScope
+            else -> glassScope
+        },
         avatarShape = if (avatarShape == defaults.avatarShape) target.avatarShape else avatarShape,
         listStyle = if (listStyle == defaults.listStyle) target.listStyle else listStyle,
         motionScale = if (motionScale == defaults.motionScale) target.motionScale else motionScale,
@@ -163,11 +180,11 @@ enum class UiDensity(
  */
 @Serializable
 enum class GlassScope {
-    /** 完全关闭：即使 [AppearanceSetting.glassLevel] > 0 也按改动前的样子渲染 */
+    /** 完全关闭（默认值）：即使 [AppearanceSetting.glassLevel] > 0 也按改动前的样子渲染 */
     @SerialName("off")
     OFF,
 
-    /** 只有顶栏胶囊和输入面板（默认值，等于引入范围设置之前的行为） */
+    /** 只有顶栏胶囊和输入面板（Liquid Glass 档位里的第一档，和引入范围设置之前的行为一样） */
     @SerialName("bars")
     BARS,
 

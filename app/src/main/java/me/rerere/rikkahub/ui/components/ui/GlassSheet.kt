@@ -22,11 +22,30 @@ import me.rerere.rikkahub.ui.design.LocalOverlayHost
 import me.rerere.rikkahub.ui.design.OverlayBottomSheet
 
 /**
+ * 弹窗底色的密度。
+ *
+ * 0.97 —— 和菜单同一档（`MENU_BACKDROP_ALPHA`）：这是「下面的条目不透出来」的最低值，
+ * 剩下的 3% 只是不让面板看着像一张贴纸。弹窗跑在自己的 window 里，没有模糊也没有折射，
+ * 读得清字只能靠这层实色。
+ */
+private const val SHEET_BACKDROP_ALPHA: Float = 0.97f
+
+/**
+ * 玻璃色层在弹窗上的份额。0 = 不画。
+ *
+ * 密度已经由 [SHEET_BACKDROP_ALPHA] 的底色承担，再来一层同色只会把它压暗；
+ * 边、反光、内阴影与 tint 无关，所以「玻璃感」仍然留在轮廓上。
+ */
+private const val SHEET_GLASS_TINT_SHARE: Float = 0f
+
+/**
  * [ModalBottomSheet] 的玻璃版本，参数逐个对齐，调用点只换一个名字。
  *
  * 关键在于 `containerColor`：M3 的弹窗自己铺一层不透明底，玻璃画在它下面等于没画。
- * 玻璃开着时这里把底色交成透明，由 [glassSurfaceFor] 的玻璃层铺底；关着时**原样返回**
- * 调用方给的 `containerColor`，所以 `glassLevel = 0` 和改动前完全一致。
+ * 玻璃开着时底色由这一层自己交代，但**不是透明**：弹窗在自己的 window 里，底下就是消息
+ * 正文，「诚实的半透明」读起来不是玻璃，是坏掉的界面（条目之间透字）。所以密度定在 0.97
+ * （和菜单同一档，见 `MENU_BACKDROP_ALPHA`），玻璃只剩边、反光和内阴影；
+ * 关着时**原样返回**调用方给的 `containerColor`，所以 `glassLevel = 0` 和改动前完全一致。
  *
  * ── 两条路 ──
  *
@@ -62,8 +81,8 @@ fun GlassModalBottomSheet(
     sheetGesturesEnabled: Boolean = true,
     shape: Shape = BottomSheetDefaults.ExpandedShape,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    // 用调用方给的底色去推内容色：玻璃把底色换成透明之后，M3 内部再推就会退化成
-    // LocalContentColor，标题会跟着外层页面走
+    // 用调用方给的底色去推内容色：玻璃改的是不透明度，色相仍然是调用方那一档，
+    // M3 内部再推就会退化成 LocalContentColor，标题会跟着外层页面走
     contentColor: Color = contentColorFor(containerColor),
     tonalElevation: Dp = 0.dp,
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
@@ -89,22 +108,36 @@ fun GlassModalBottomSheet(
     }
 
     val policy = rememberPanelPolicy()
+    val target = GlassTarget.PANEL
+    val glassOn = policy.isActiveFor(target)
+
+    // 弹窗的底色。玻璃开着时也不能把「密实」交给玻璃层：`PANEL` 的 tint 被锁在 0.35，
+    // 而在独立 window 里没有可采样的背景，0.35 下面就是消息正文——条目之间会透字。
+    // 所以底层自己铺 0.97（和菜单同一档），玻璃的 tint 设为 0：密度已经在这层，
+    // 玻璃只画边、反光和内阴影。`glassLevel = 0` 时这里原样返回调用方的颜色。
+    val panelBackdrop = if (glassOn) {
+        containerColor.copy(alpha = SHEET_BACKDROP_ALPHA)
+    } else {
+        containerColor
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier.glassSurfaceFor(
-            target = GlassTarget.PANEL,
+            target = target,
             shape = shape,
             policy = policy,
             backdrop = null,
-            containerColor = containerColor,
+            containerColor = panelBackdrop,
+            tintAlphaScale = SHEET_GLASS_TINT_SHARE,
         ),
         sheetState = sheetState,
         sheetGesturesEnabled = sheetGesturesEnabled,
         shape = shape,
-        containerColor = policy.containerColorFor(GlassTarget.PANEL, containerColor),
+        containerColor = if (glassOn) panelBackdrop else policy.containerColorFor(target, containerColor),
         contentColor = contentColor,
         // 玻璃自带内外阴影；tonal elevation 会在上面再糊一层实色
-        tonalElevation = if (policy.isActiveFor(GlassTarget.PANEL)) 0.dp else tonalElevation,
+        tonalElevation = if (glassOn) 0.dp else tonalElevation,
         dragHandle = dragHandle,
         properties = properties,
         content = content,

@@ -67,8 +67,9 @@ class AppearanceSettingRoundTripTest {
         assertEquals(1f, defaults.cornerScale)
         assertEquals(1f, defaults.motionScale)
         assertEquals(0, defaults.glassLevel)
-        // 覆盖范围的默认值必须是「只有面板」，否则升级后卡片会自己变玻璃
-        assertEquals(GlassScope.BARS, defaults.glassScope)
+        // 覆盖范围的默认值必须是「关」：玻璃是主动开启的选项，
+        // 升级/首装都不该让任何卡片、面板自己变玻璃
+        assertEquals(GlassScope.OFF, defaults.glassScope)
         assertEquals(0f, defaults.contrastLevel)
         assertEquals(false, defaults.tabularNumbers)
         assertEquals(HapticsLevel.OFF, defaults.hapticsLevel)

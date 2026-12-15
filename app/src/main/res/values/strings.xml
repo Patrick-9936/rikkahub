@@ -3381,4 +3381,5 @@
   <!-- добавление модели -->
   <string name="setting_provider_page_model_added_and_selected">Model added and selected</string>
   <string name="setting_provider_page_model_id_duplicate">This model ID is already added</string>
+  <string name="setting_appearance_glass_wip_warning">Work in progress: elements may be clipped. If something breaks, switch to Material 3.</string>
 </resources>

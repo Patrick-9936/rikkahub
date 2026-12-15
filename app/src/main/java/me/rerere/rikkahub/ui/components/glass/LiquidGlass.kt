@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,11 +78,12 @@ private val DispersionMagenta = Color(0xFFFF8BD4)
  *
  * - [GlassPaint.BACKDROP]：有背景快照 + API 33 + 形状是圆角矩形时，**真折射**。
  *   模糊和着色器在同一遍 renderEffect 链里（先模糊后折射，不多一次离屏），
- *   再加手绘的底色 + 1dp 亮边（`onDrawSurface`）。specular / 色散 / 内阴影已经由着色器出，
- *   所以这里不再叠库的 Highlight / InnerShadow 元素——那两个各自是一遍 pass。
+ *   再加手绘的底色（[glassBodyLayer]：печать в собственных габаритах узла）。
+ *   specular / 色散 / 内阴影 / кромка уже由着色器出，所以这里不再叠库的 Highlight /
+ *   InnerShadow 元素——那两个各自是一遍 pass。
  * - [GlassPaint.BLUR]：没有快照（旧系统、或调用方只想要 haze 的模糊），
  *   只画手绘玻璃层，模糊交给外层的 `hazeBlur`。
- * - [GlassPaint.TINT]：完全不采样，只有底色 + specular + 亮边 + 内阴影。
+ * - [GlassPaint.TINT]：完全不采样，只有底色 + 顶部亮带 + 内阴影 + кромка по дугам.
  *   这是「没有像素可采」时的诚实降级：独立 window 的弹窗、采样配额已经用完的层。
  *   `litOptics = true`（只有 [GlassTarget.PANEL] 会传）时，同一套 SDF 光路交给着色器算
  *   （见 GlassLitEffect.kt）：**仍然没有折射**，因为独立 window 里没有像素可采，
@@ -196,9 +198,6 @@ internal fun Modifier.glassSurfaceInternal(
     }
 
     val spec = remember(level, specOverride) { specOverride ?: glassSpec(level) }
-    // Path 只在这个尺寸/方向/密度下有效，drawWithCache 做不到这里（onDrawSurface 是 DrawScope），
-    // 所以自己拿一个缓存：尺寸不变时一帧都不会重建 Path
-    val pathCache = remember(shape) { GlassPathCache() }
     // SDF 只对圆角矩形有定义；别的形状不加着色器，宁可不折射
     val sdfSupported = shapeSupportsLiquidGlassSdf(shape)
     val shaderOptics = edges && sdfSupported
@@ -216,10 +215,11 @@ internal fun Modifier.glassSurfaceInternal(
                 // Слой записи повторяет прямоугольник узла, а `blur` в этой библиотеке
                 // работает с `TileMode.Clamp`: у края записи он повторяет крайний пиксель.
                 // Для группы карточек, которая физически нарезана на строки, это даёт
-                // размазанную полосу на каждом стыке. Запас даёт размытию настоящий контекст
-                // за краем, и стык перестаёт читаться.
+                // размазанную полосу на каждом стыке. Контролам запас нужен по другой причине:
+                // их blur 2–3dp при записи ровно в размер кнопки обрезается по контуру.
+                // Минимум 2dp гарантирует, что размытие видит контекст за краем даже на 1-м уровне.
                 // Порядок важен: `offset` в uniform'ах считается уже по новому padding.
-                padding = spec.blurRadiusDp.dp.toPx() * 1.5f
+                padding = max(spec.blurRadiusDp.dp.toPx() * 1.5f, 2.dp.toPx())
             }
             blur(radius = spec.blurRadiusDp.dp.toPx())
             if (shaderOptics) {
@@ -251,23 +251,60 @@ internal fun Modifier.glassSurfaceInternal(
         highlight = null,
         shadow = null,
         innerShadow = null,
-        onDrawSurface = {
-            drawGlassBody(
-                path = pathCache.path(shape, size, layoutDirection, this),
-                // 手绘层每帧都是同一批 Path + 一条 1dp 描边；真正贵的是采样，不是这里
-                paint = GlassBodyPaint(
-                    level = level,
-                    tintColor = containerColor,
-                    tintAlpha = tintAlpha,
-                    edges = edges,
-                    shaderOptics = shaderOptics,
-                    widthPx = size.width,
-                    heightPx = size.height,
-                    borderWidthPx = 1.dp.toPx(),
-                ),
-            )
-        },
+        // Тело больше НЕ рисуется здесь. `onDrawSurface` живёт в системе координат записи
+        // (её начало — не узел, её размер — не узел): оттуда шла кромка во весь экран и
+        // «кольцо» вокруг панели, вылезающее за скруглённые углы. Тело рисует [glassBodyLayer],
+        // у которого DrawScope — габариты и канва самого модификатора.
+        // Порядок не меняется: backdrop → тело → содержимое узла.
+    ).glassBodyLayer(
+        shape = shape,
+        level = level,
+        tintColor = containerColor,
+        tintAlpha = tintAlpha,
+        edges = edges,
+        shaderOptics = shaderOptics,
+        rimBoost = rimBoost,
     )
+}
+
+/**
+ * Тело стекла — строго в габаритах узла.
+ *
+ * `drawWithCache` отдаёт DrawScope **этого** модификатора: `size` — размер узла, канва — его
+ * координаты, и блок пересчитывается только при смене размера/формы/направления/плотности.
+ * Path и параметры живут в кэше, кадр только рисует.
+ *
+ * Модификатор ставится **после** `drawBackdrop` в цепочке: `onDrawBehind` внутреннего узла
+ * вызывается раньше содержимого, то есть тело ложится поверх записанного фона и под текстом.
+ * Это ровно то место, где библиотека вызывает `onDrawSurface`, — только в честных координатах.
+ */
+private fun Modifier.glassBodyLayer(
+    shape: Shape,
+    level: Int,
+    tintColor: Color,
+    tintAlpha: Float,
+    edges: Boolean,
+    shaderOptics: Boolean,
+    rimBoost: Float,
+): Modifier {
+    if (level <= 0) return this
+    return this.drawWithCache {
+        // Клип по узлу ставится внутри drawGlassBody; здесь — геометрия именно этого узла
+        val path = glassPath(shape, size, layoutDirection, this)
+        val paint = GlassBodyPaint(
+            level = level,
+            tintColor = tintColor,
+            tintAlpha = tintAlpha,
+            edges = edges,
+            shaderOptics = shaderOptics,
+            widthPx = size.width,
+            heightPx = size.height,
+            borderWidthPx = 1.dp.toPx(),
+            rimBoost = rimBoost,
+            cornerRadiiPx = cornerRadiiPx(shape, size, layoutDirection, this),
+        )
+        onDrawBehind { drawGlassBody(path, paint) }
+    }
 }
 
 /**
@@ -327,13 +364,17 @@ fun Modifier.glassDropShadow(shape: Shape, level: Int): Modifier {
 }
 
 /**
- * 手绘玻璃层：底色 + 顶部亮带 + 色散彩边 + 1dp 亮边 + 底部内阴影。
+ * 手绘玻璃层：底色 + 顶部亮带（软）+ кромка по дугам + 底部内阴影。
  *
  * **没有折射**——只画不采样，所以哪儿都能用。API 33 以下贴在 haze 模糊上，就是
  * 「没有折射但确实是一块玻璃」；卡片 / 按钮 / 弹窗全靠它。
  *
- * Path 和渐变都放在 `drawWithCache` 里：尺寸不变时一个都不会重建。
+ * Path, радиусы и параметры都放在 `drawWithCache` 里：键是**尺寸 + 形状**（`drawWithCache`
+ * 在 size 变化时必然重跑），所以 путь 永远不会是上一个 размера. 已经铺好的渐变不重建。
  * （之前是每帧 `shape.createOutline()` 一次，FULL 档下屏上几十个气泡时这里就是纯粹的分配。）
+ *
+ * Всё рисование зажато в габаритах узла (`clipRect`) и в форме (`clipPath`), а кромка идёт
+ * только по дугам скруглений — прямые стороны не обводятся. Рамки вокруг контейнера нет.
  *
  * [edges] = false：只铺底色。分组列表里相邻的行用它，不然每行一圈描边会把整组切成一叠横线。
  */
@@ -361,6 +402,7 @@ fun Modifier.glassSurfaceOverlay(
             heightPx = size.height,
             borderWidthPx = borderWidth,
             rimBoost = rimBoost,
+            cornerRadiiPx = cornerRadiiPx(shape, size, layoutDirection, this),
         )
         onDrawBehind { drawGlassBody(path, paint) }
     }
@@ -369,9 +411,11 @@ fun Modifier.glassSurfaceOverlay(
 /**
  * 玻璃表面的自发光部分。必须在 shape 的裁剪里画，否则圆角处会露出方角。
  *
- * 绘制顺序：底色 → 顶部 specular 亮带 → 顶部亮线 → 色散彩边 → 亮描边 → 底部内阴影。
- * [shaderOptics] = true 时跳过 specular / 色散 / 内阴影：那三样已经由着色器按法线算过了，
- * 再画一遍就是两倍亮，圆角处还会露出直线的破绽。
+ * 绘制顺序：底色 → 顶部 specular 亮带（软，被形状裁掉）→ 色散彩边 по дугам →
+ * 1dp 亮边 по дугам → 底部内阴影。Прямые стороны не обводятся: рамка вокруг контейнера —
+ * это ровно то, из-за чего интерфейс выглядел «обведённым».
+ * [shaderOptics] = true 时 ручная часть не рисуется вовсе: кромку, specular, 色散 и 内阴影
+ * уже посчитал着色器 по нормали, вторая линия поверх — это двойное кольцо и торчащие углы.
  */
 fun DrawScope.drawGlassSurface(
     shape: Shape,
@@ -393,6 +437,7 @@ fun DrawScope.drawGlassSurface(
             widthPx = size.width,
             heightPx = size.height,
             borderWidthPx = 1.dp.toPx(),
+            cornerRadiiPx = cornerRadiiPx(shape, size, layoutDirection, this),
         ),
     )
 }
@@ -407,8 +452,16 @@ internal class GlassBodyPaint(
     val widthPx: Float,
     val heightPx: Float,
     val borderWidthPx: Float,
-    /** Множитель кромки/каймы (контролы 1.5): рисуется одна линия, стоит она ноль */
+    /** Множитель кромки/каймы (контролы 1.5): рисуется один короткий контур на углах */
     rimBoost: Float = 1f,
+    /**
+     * Четыре радиуса скругления в px: `[TL, TR, BR, BL]`, либо `null` для нестандартной формы.
+     *
+     * Нужны, чтобы кромка рисовалась **только по дуге**. Обводка по всему периметру на
+     * вытянутой панели — это две прямые линии во всю ширину, то есть «рамка», которой в
+     * референсе нет.
+     */
+    val cornerRadiiPx: FloatArray? = null,
 ) {
     // 顶部亮带和底部内阴影共用同一档强度（改动前就是这么画的）；shaderOptics 时交给着色器，这里不出
     val specularAlpha: Float = if (edges && !shaderOptics) {
@@ -416,7 +469,9 @@ internal class GlassBodyPaint(
     } else {
         0f
     }
-    val borderAlpha: Float = if (edges) glassBorderAlpha(level) else 0f
+    // 描边只给手绘层，且 только на углах. С сэмплированием контур уже нарисовал着色器
+    // (SDF по нормали) — вторая линия поверх него и есть то самое «кольцо» вокруг панели.
+    val borderAlpha: Float = if (edges && !shaderOptics) glassBorderAlpha(level) else 0f
     val chromaticAlpha: Float = if (edges && !shaderOptics) {
         (glassChromaticAlpha(level) * rimBoost).coerceIn(0f, 1f)
     } else {
@@ -424,107 +479,104 @@ internal class GlassBodyPaint(
     }
 }
 
+/**
+ * Дуги четырёх скруглений — единственное, по чему может идти кромка.
+ *
+ * Строится из радиусов и габаритов узла, а не из обводки всего `Path`: прямая сторона
+ * вытянутой панели — это линия во всю ширину, то есть «рамка», которой в референсе нет.
+ * `null` — радиусов нет (прямоугольник или нестандартный `Outline.Generic`): кромка не рисуется.
+ */
+private fun GlassBodyPaint.cornerArcs(): Path? {
+    val radii = cornerRadiiPx ?: return null
+    if (widthPx <= 0f || heightPx <= 0f) return null
+    if (radii.all { it <= 0.5f }) return null
+    val arcs = Path()
+    fun arc(rect: Rect, startDegrees: Float) {
+        if (rect.width <= 0f || rect.height <= 0f) return
+        arcs.arcTo(rect, startDegrees, 90f, forceMoveTo = false)
+    }
+    val w = widthPx
+    val h = heightPx
+    arc(Rect(0f, 0f, radii[0] * 2f, radii[0] * 2f), 180f)                      // TL
+    arc(Rect(w - radii[1] * 2f, 0f, w, radii[1] * 2f), 270f)                    // TR
+    arc(Rect(w - radii[2] * 2f, h - radii[2] * 2f, w, h), 0f)                   // BR
+    arc(Rect(0f, h - radii[3] * 2f, radii[3] * 2f, h), 90f)                     // BL
+    return arcs
+}
+
 internal fun DrawScope.drawGlassBody(path: Path, paint: GlassBodyPaint) {
     if (paint.level <= 0) return
     val bodySize = Size(paint.widthPx, paint.heightPx)
+    if (bodySize.width <= 0f || bodySize.height <= 0f) return
     val borderWidth = paint.borderWidthPx
-    clipPath(path) {
-        if (paint.tintAlpha > 0f) {
-            drawRect(color = paint.tintColor.copy(alpha = paint.tintAlpha))
-        }
+    val cornerArcs = paint.cornerArcs()
 
-        // 顶部一层从上往下淡出的光：玻璃「朝上」的那面反的是环境光
-        if (paint.specularAlpha > 0f) {
-            val band = max(bodySize.height * 0.55f, borderWidth * 6f)
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = paint.specularAlpha),
-                    0.35f to Color.White.copy(alpha = paint.specularAlpha * 0.28f),
-                    1f to Color.Transparent,
-                    startY = 0f,
-                    endY = band,
-                ),
-                topLeft = Offset.Zero,
-                size = Size(bodySize.width, band),
-            )
+    // Двойной клип: сначала габариты узла, потом — форма. Ничего не может уехать за край
+    // даже если Path пришёл от формы, посчитанной на больший размер (именно так появлялась
+    // «кромка во весь экран»).
+    clipRect(left = 0f, top = 0f, right = bodySize.width, bottom = bodySize.height) {
+        clipPath(path) {
+            if (paint.tintAlpha > 0f) {
+                drawRect(color = paint.tintColor.copy(alpha = paint.tintAlpha))
+            }
 
-            // 顶边那道亮线：两端淡出，像 iOS 玻璃上面被光切了一刀
-            val rim = borderWidth * 1.6f
-            clipRect(left = 0f, top = 0f, right = bodySize.width, bottom = rim * 2f) {
-                drawPath(
-                    path = path,
-                    brush = Brush.horizontalGradient(
-                        0f to Color.Transparent,
-                        0.12f to Color.White.copy(alpha = paint.specularAlpha),
-                        0.5f to Color.White.copy(
-                            alpha = (paint.specularAlpha * 1.35f).coerceAtMost(1f),
-                        ),
-                        0.88f to Color.White.copy(alpha = paint.specularAlpha),
+            // 顶部一层从上往下淡出的光：玻璃「朝上」的那面反的是环境光。
+            // Это диффузия, не линия: градиент гаснет до нуля и обрезан формой.
+            if (paint.specularAlpha > 0f) {
+                val band = max(bodySize.height * 0.55f, borderWidth * 6f)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = paint.specularAlpha),
+                        0.35f to Color.White.copy(alpha = paint.specularAlpha * 0.28f),
                         1f to Color.Transparent,
-                        startX = 0f,
-                        endX = bodySize.width,
+                        startY = 0f,
+                        endY = band,
                     ),
-                    style = Stroke(width = rim),
+                    topLeft = Offset.Zero,
+                    size = Size(bodySize.width, band),
                 )
             }
 
-            // Узкий (1dp) «мокрый срез» ровно по верхней кромке. Это то, что читается
-            // как стекло на 40dp кнопке, где широкая полоса света физически не помещается:
-            // градиент выше — диффузия, эта линия — отражение источника.
-            clipRect(left = 0f, top = 0f, right = bodySize.width, bottom = borderWidth * 2.5f) {
+            // 色散彩边 — только по дугам: там преломление действительно разворачивает свет,
+            // на прямой стороне это просто полоса краски.
+            if (paint.chromaticAlpha > 0f && cornerArcs != null) {
                 drawPath(
-                    path = path,
+                    path = cornerArcs,
                     brush = Brush.horizontalGradient(
-                        0f to Color.White.copy(alpha = paint.specularAlpha * 0.35f),
-                        0.5f to Color.White.copy(
-                            alpha = (paint.specularAlpha * 1.9f).coerceAtMost(0.75f),
-                        ),
-                        1f to Color.White.copy(alpha = paint.specularAlpha * 0.35f),
+                        0f to DispersionCyan.copy(alpha = paint.chromaticAlpha),
+                        0.5f to Color.Transparent,
+                        1f to DispersionMagenta.copy(alpha = paint.chromaticAlpha),
                         startX = 0f,
                         endX = bodySize.width,
                     ),
-                    style = Stroke(width = borderWidth),
+                    style = Stroke(width = borderWidth * 2f),
                 )
             }
-        }
 
-        // 色散：左右两边各溢出一个色，中间透明，模拟折射把白光拆开
-        if (paint.chromaticAlpha > 0f) {
-            drawPath(
-                path = path,
-                brush = Brush.horizontalGradient(
-                    0f to DispersionCyan.copy(alpha = paint.chromaticAlpha),
-                    0.5f to Color.Transparent,
-                    1f to DispersionMagenta.copy(alpha = paint.chromaticAlpha),
-                    startX = 0f,
-                    endX = bodySize.width,
-                ),
-                style = Stroke(width = borderWidth * 2f),
-            )
-        }
+            // 1dp 亮边, тоже только по дуге. Обводка центрирована на пути и обрезана формой,
+            // поэтому берём двойную ширину — внутри остаётся ровно 1dp.
+            if (paint.borderAlpha > 0f && cornerArcs != null) {
+                drawPath(
+                    path = cornerArcs,
+                    color = Color.White.copy(alpha = paint.borderAlpha),
+                    style = Stroke(width = borderWidth * 2f),
+                )
+            }
 
-        // 1dp 亮描边。描边是以路径为中心画的，裁剪后只留里面半条，所以要两倍宽才对得上 1dp
-        if (paint.borderAlpha > 0f) {
-            drawPath(
-                path = path,
-                color = Color.White.copy(alpha = paint.borderAlpha),
-                style = Stroke(width = borderWidth * 2f),
-            )
-        }
-
-        // 底边的内阴影：贴着下面那圈压暗，玻璃才有厚度
-        if (paint.specularAlpha > 0f) {
-            val startY = bodySize.height * 0.7f
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = paint.specularAlpha * 0.5f),
-                    startY = startY,
-                    endY = bodySize.height,
-                ),
-                topLeft = Offset(0f, startY),
-                size = Size(bodySize.width, bodySize.height - startY),
-            )
+            // 底边的内阴影：贴着下面那圈压暗，玻璃才有厚度
+            if (paint.specularAlpha > 0f) {
+                val startY = bodySize.height * 0.7f
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = paint.specularAlpha * 0.5f),
+                        startY = startY,
+                        endY = bodySize.height,
+                    ),
+                    topLeft = Offset(0f, startY),
+                    size = Size(bodySize.width, bodySize.height - startY),
+                )
+            }
         }
     }
 }
@@ -546,6 +598,8 @@ internal fun glassPath(
 /**
  * Path 缓存的键。尺寸/方向/密度任何一项变了就得重建，其余时候直接复用。
  *
+ * Это ровно тот набор, по которому инвалидируется `drawWithCache` в рендер-пути
+ * (`glassBodyLayer` / `glassSurfaceOverlay`): сменился размер — сменился Path.
  * `shape` 按引用比（`Shape` 没有稳定的 equals），换了形状实例一定重建——那是每个组合建一次的事。
  */
 internal data class GlassPathKey(
@@ -556,36 +610,3 @@ internal data class GlassPathKey(
     val density: Float,
     val fontScale: Float,
 )
-
-/**
- * `onDrawSurface` 里的 Path 缓存。
- *
- * 用 `remember(shape) { GlassPathCache() }` 挂在组合上：节点离开组合时一起回收，
- * 不会跨屏泄漏，也不会每帧 `createOutline()`。
- */
-internal class GlassPathCache {
-    private var key: GlassPathKey? = null
-    private var cached: Path? = null
-
-    fun path(
-        shape: Shape,
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Path {
-        val nextKey = GlassPathKey(
-            shape = shape,
-            widthPx = size.width,
-            heightPx = size.height,
-            layoutDirection = layoutDirection,
-            density = density.density,
-            fontScale = density.fontScale,
-        )
-        val existing = cached
-        if (existing != null && key == nextKey) return existing
-        val built = glassPath(shape, size, layoutDirection, density)
-        key = nextKey
-        cached = built
-        return built
-    }
-}

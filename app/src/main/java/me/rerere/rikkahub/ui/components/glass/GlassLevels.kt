@@ -76,7 +76,8 @@ fun glassSpecularAlpha(level: Int): Float = when (level.coerceIn(0, 3)) {
  *
  * 1 级也有 0.10 了：以前 1 级完全是 0，于是最常用的一档看起来像「磨砂贴纸」。
  * 描边宽度是 1dp（`drawGlassBody` 里 `borderWidth * 2f`，被形状裁掉外侧一半），
- * 所以这条彩边永远是**贴着轮廓的一圈细线**，不是滤镜。
+ * 而且 идёт **только по дугам скруглений** — прямая сторона панели не обводится,
+ * иначе на вытянутом контейнере это линия во всю ширину, то есть рамка.
  */
 fun glassChromaticAlpha(level: Int): Float = when (level.coerceIn(0, 3)) {
     0 -> 0f

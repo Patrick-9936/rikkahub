@@ -3398,4 +3398,5 @@
   <!-- добавление модели -->
   <string name="setting_provider_page_model_added_and_selected">Модель добавлена и выбрана</string>
   <string name="setting_provider_page_model_id_duplicate">Такая модель уже добавлена</string>
+  <string name="setting_appearance_glass_wip_warning">В разработке: возможны обрезки элементов. Если что-то поехало — переключитесь на Material 3.</string>
 </resources>

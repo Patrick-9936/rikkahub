@@ -277,6 +277,12 @@ private fun buildWorkspacePrompt(
     appendLine(
         "- Prefer `workspace_shell` for tasks that standard Unix tools handle well, and prefer `workspace_edit_file` for targeted edits over rewriting whole files."
     )
+    appendLine(
+        "- Project work belongs in this sandbox, not in Termux or `shizuku_exec`: builds, tests, git, `apt`/`pip`/`npm` installs and anything else that touches the project files must run here, in `/workspace`. Those other shells are different environments with different files — packages installed there are not visible inside this Rootfs, and edits made there are not visible to the workspace tools."
+    )
+    appendLine(
+        "- Every `workspace_shell` call starts a fresh shell process, so `cd`, exported variables and activated virtualenvs do not carry over to the next call. Pass `cwd`, put the setup into the same command, or use the background tools for anything that has to stay alive."
+    )
     appendLine("- To preview web files in the browser, start a static server with a background shell tool (for example `python3 -m http.server 8000`) and then open it, since file:// breaks ES modules and fetch.")
     appendLine(
         "- The skills directory is mounted at `/skills`. Each skill is a subdirectory `/skills/<skill-name>/` containing a `SKILL.md` (with `name` and `description` frontmatter) plus any supporting files. Read a skill's `SKILL.md` before using it, and follow its instructions."

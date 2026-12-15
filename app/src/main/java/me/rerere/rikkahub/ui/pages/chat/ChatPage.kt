@@ -89,6 +89,7 @@ import me.rerere.rikkahub.ui.components.ai.SearchMode
 import me.rerere.rikkahub.ui.components.ai.completion.WorkspaceCompletionProvider
 import me.rerere.rikkahub.ui.components.ai.rememberChatAttachmentPickerActions
 import me.rerere.rikkahub.ui.components.glass.GlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.GlassTarget
 import me.rerere.rikkahub.ui.components.glass.glassChromeSource
 import me.rerere.rikkahub.ui.components.glass.glassPageSource
 import me.rerere.rikkahub.ui.components.glass.glassSamplingLayerBudget
@@ -700,8 +701,21 @@ private fun TopBar(
     val activity = LocalContext.current as ComponentActivity
     val drawerVm: ChatDrawerVM = koinViewModel(viewModelStoreOwner = activity)
 
+    // 顶栏透明只在「下面真的有玻璃」时成立（`BAR` 在 scope 内且 level > 0）。
+    // 玻璃关着的时候透明顶栏就是 bug：消息列表直接滚到标题底下，正文从字缝里透出来，
+    // 标题和按钮都读不清。这时给它页面自己的底色 `background`——和 Scaffold 下面
+    // 那颗 `Surface(color = background)` 是同一个颜色，所以看不出一条分界线。
+    val barGlassOn = rememberGlassPolicy().isActiveFor(GlassTarget.BAR)
+
     TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+        colors = if (barGlassOn) {
+            TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = Color.Transparent,
+            )
+        } else {
+            TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+        },
         navigationIcon = {
             if (!bigScreen) {
                 ChatTopBarCapsule(
@@ -732,23 +746,33 @@ private fun TopBar(
                 },
                 color = Color.Transparent,
             ) {
-                Column {
+                // Заголовок ровно в две строки: имя и подпись модели. Обе строки меряются
+                // шириной слота (`fillMaxWidth`) и не переносятся (`softWrap = false`), поэтому
+                // длинный заголовок режется эллипсисом по краю, а не наезжает на подпись.
+                // `lineHeight` задан явно у мелкой подписи: при 8.sp унаследованный межстрочный
+                // интервал больше самой строки, и без него две строки визуально слипаются.
+                Column(modifier = Modifier.fillMaxWidth()) {
                     val provider = chatModel?.findProvider(providers = settings.providers, checkOverwrite = false)
                     Text(
                         text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                         maxLines = 1,
+                        softWrap = false,
                         style = MaterialTheme.typography.bodyMedium,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     if (chatModel != null && provider != null) {
                         Text(
                             text = "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} / ${chatModel.displayName} (${provider.name})",
                             overflow = TextOverflow.Ellipsis,
                             maxLines = 1,
+                            softWrap = false,
                             color = LocalContentColor.current.copy(0.65f),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 8.sp,
-                            )
+                                lineHeight = 12.sp,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }

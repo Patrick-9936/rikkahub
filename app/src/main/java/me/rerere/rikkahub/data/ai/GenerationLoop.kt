@@ -390,7 +390,10 @@ class GenerationLoop(
                 addAll(buildMemoryTools(repository = memoryRepo, assistantId = assistant.memoryId))
             }
             addAll(tools)
-        }
+            // Фабрика тоже добавляет память, когда enableMemory включён: без дедупликации
+            // модель получала два объявления memory_read/memory_write за один ход, и часть
+            // провайдеров на этом спотыкалась. Первое объявление (из этого хода) выигрывает.
+        }.distinctBy { it.name }
 
     /**
      * Падение шага оставляет тулы в промежуточном состоянии (`Auto`/`Pending`) — на повторе

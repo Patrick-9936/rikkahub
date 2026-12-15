@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import me.rerere.ui.components.RikkaConfirmDialog
 import me.rerere.ui.toast.ToastType
 import java.io.File
 import kotlin.math.roundToInt
@@ -65,6 +66,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Alert01
 import me.rerere.hugeicons.stroke.Delete02
 import me.rerere.hugeicons.stroke.FileImport
 import me.rerere.rikkahub.R
@@ -200,6 +202,9 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
     val scene = rememberSceneBackdrop(page = glassPolicy.recordingPageSnapshot)
     // Квота для карточек: запись карточки стоит её площадь, а не экран, поэтому лимит свой
     val pageGlassBudget = rememberPageGlassLayerBudget(glassPolicy)
+    // Сброс оформления — с подтверждением: это единственная кнопка на экране, которая
+    // переписывает разом восемь полей, и отменить её нечем.
+    var showAppearanceResetConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -464,6 +469,26 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                             title = { Text(stringResource(R.string.setting_appearance_glass_section)) },
                         ) {
                             if (appearance.designLanguage.supportsGlass) {
+                                // Честная плашка, а не мелкий шрифт: владелец просил предупредить,
+                                // что язык ещё в разработке, и показать выход. Текст пока литералом —
+                                // ключ `setting_appearance_glass_wip_warning` вписывается в strings.xml
+                                // по таблице из отчёта (строки в этой зоне не правятся).
+                                item(
+                                    leadingContent = {
+                                        Icon(
+                                            imageVector = HugeIcons.Alert01,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                    },
+                                    headlineContent = {
+                                        Text(
+                                            text = stringResource(R.string.setting_appearance_glass_wip_warning),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    },
+                                )
                                 formItem(
                                     headlineContent = { Text(stringResource(R.string.setting_appearance_glass_scope_title)) },
                                     supportingContent = { Text(stringResource(R.string.setting_appearance_glass_scope_desc)) },
@@ -537,10 +562,15 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                         }
                     }
 
+                    // Конец секции оформления. Пишет ровно [AppearanceSetting.DEFAULT]:
+                    // MATERIAL3 + стекло 0/OFF + cornerScale 1 + NORMAL + motion 1 + contrast 0 +
+                    // CARDS + CIRCLE (+ tabularNumbers/haptics/interfaceFont = SYSTEM), профиль языка
+                    // сбрасывается в null. Провайдеры, модели и остальные настройки не трогает —
+                    // это отдельный ключ `appearance`, а не `Settings`.
                     item {
                         CardGroup {
                             item(
-                                onClick = { updateAppearance { AppearanceSetting.DEFAULT } },
+                                onClick = { showAppearanceResetConfirm = true },
                                 headlineContent = { Text(stringResource(R.string.setting_appearance_reset_title)) },
                                 supportingContent = { Text(stringResource(R.string.setting_appearance_reset_desc)) },
                             )
@@ -786,6 +816,20 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                             )
                         }
                     }
+                }
+
+                RikkaConfirmDialog(
+                    show = showAppearanceResetConfirm,
+                    title = stringResource(R.string.setting_appearance_reset_title),
+                    confirmText = stringResource(R.string.confirm),
+                    dismissText = stringResource(R.string.cancel),
+                    onConfirm = {
+                        updateAppearance { AppearanceSetting.DEFAULT }
+                        showAppearanceResetConfirm = false
+                    },
+                    onDismiss = { showAppearanceResetConfirm = false },
+                ) {
+                    Text(stringResource(R.string.setting_appearance_reset_desc))
                 }
             }
         }

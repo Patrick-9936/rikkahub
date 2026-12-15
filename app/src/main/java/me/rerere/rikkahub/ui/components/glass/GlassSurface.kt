@@ -112,6 +112,11 @@ fun Modifier.glassSurfaceFor(
         else -> SAMPLED_SURFACE_TINT_SHARE
     }
     val tintAlpha = (policy.tintAlphaFor(target) * sampledShare * tintAlphaScale).coerceIn(0f, 1f)
+    // Если тинт выключен (`tintAlphaScale = 0`), но вызывающий дал готовую подложку —
+    // рисуем заливку её собственной плотностью. Так меню остаётся меню: у него подложка
+    // `surfaceContainerHigh` на 0.97, и без неё пункты просвечивают сквозь текст сообщения.
+    // Двойной заливки нет: M3-Surface кладёт тот же цвет, суммы не видно.
+    val fillAlpha = if (tintAlpha > 0f) tintAlpha else containerColor.alpha.coerceIn(0f, 1f)
 
     // Сжатая оптика: только для контролов и только когда они реально сэмплируют.
     // На кнопке 40dp полный blur из `glassSpec` — запись в две кнопки ради шума.
@@ -129,7 +134,7 @@ fun Modifier.glassSurfaceFor(
         shape = shape,
         level = level,
         containerColor = containerColor,
-        tintAlpha = tintAlpha,
+        tintAlpha = fillAlpha,
         paint = effectivePaint,
         edges = edges,
         // 弹窗/对话框拿不到快照，但面积大、数量少：值得给它们一遍「只打光」的着色器。
@@ -138,9 +143,11 @@ fun Modifier.glassSurfaceFor(
         // Слот уже взят выше из «маленькой» квоты — второй раз не забираем
         takesSamplingSlot = !samplesPage,
         // Группа карточек нарезана на строки: записи нужен запас, иначе стык строк виден.
-        // Контролам запас не нужен: они не режутся на строки, а за краем 40dp кнопки
-        // показывать нечего — это лишние пиксели в каждой записи.
-        overdrawPadding = samplesPage && target != GlassTarget.CONTROL,
+        // Контролам он нужен по другой причине — их `blur` 2–3dp при записи ровно в размер
+        // узла упирается в край (`TileMode.Clamp` повторяет крайний пиксель), и стекло
+        // обрезается по контуру. 1.5×blur — это 3–5dp запаса, стоимость копеечная,
+        // а клип по форме ставится снаружи (`glassClipToShape`), так что наружу ничего не лезет.
+        overdrawPadding = samplesPage,
         specOverride = if (effectivePaint == GlassPaint.BACKDROP) compactSpec else null,
         // Кромка контрола — единственное место, где видна «толщина»: держим её заметнее
         rimBoost = if (target == GlassTarget.CONTROL) CONTROL_RIM_BOOST else 1f,

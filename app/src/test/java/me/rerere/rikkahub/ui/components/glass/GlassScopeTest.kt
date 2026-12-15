@@ -40,9 +40,9 @@ class GlassScopeTest {
             }
             assertFalse("$scope must not record a backdrop at level 0", glassUsesBackdropSnapshot(scope, 0))
         }
-        // 默认安装的观感必须和引入覆盖范围之前一模一样
+        // 默认安装：零档 + 范围关 —— 一层玻璃都不画，也不录快照
         val defaults = AppearanceSetting.DEFAULT
-        assertEquals(GlassScope.BARS, defaults.glassScope)
+        assertEquals(GlassScope.OFF, defaults.glassScope)
         assertEquals(0, defaults.glassLevel)
     }
 

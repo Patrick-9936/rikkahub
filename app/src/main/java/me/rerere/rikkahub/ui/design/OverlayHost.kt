@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.ui.components.glass.GlassPaint
 import me.rerere.rikkahub.ui.components.glass.GlassPolicy
 import me.rerere.rikkahub.ui.components.glass.GlassTarget
 import me.rerere.rikkahub.ui.components.glass.glassSurfaceFor
@@ -102,6 +105,15 @@ private const val OVERLAY_DISMISS_VELOCITY: Float = 1000f
 /** 进场 / 退场时长 */
 private const val OVERLAY_ENTER_MS: Int = 220
 private const val OVERLAY_EXIT_MS: Int = 160
+
+/**
+ * 面板底色的密度，用在**没有真背景可采样**的时候。
+ *
+ * 0.97 — 和菜单同一档（`MENU_BACKDROP_ALPHA`）：再低的透明度，底下页面的文字就会从
+ * 条目之间透出来，读起来不是玻璃，是坏掉的界面。剩下 3% 只为了让面板不像一张贴纸。
+ * 真有快照（能折射）时这个值不参与：那条路上的色层由快照加玻璃本身负责。
+ */
+private const val PANEL_BACKDROP_ALPHA: Float = 0.97f
 
 /**
  * 一个挂在同一 window 里的浮层槽位。
@@ -437,7 +449,46 @@ private fun OverlayLayer(
             val panelMaxHeight = maxHeight * maxHeightFraction
             // 进场第一帧还没量到面板高度，用整屏高度兜底：从屏幕外面滑进来，而不是原地出现
             val slideFallbackPx = with(LocalDensity.current) { maxHeight.toPx() }
-            val panelInsets = WindowInsets.ime.union(WindowInsets.navigationBars)
+            // 只有上面的两个角是圆的。调用方传进来的可能是四角圆角（`extraLarge`），
+            // 对贴底的弹窗来说下面两个角永远在屏幕外，画出来就是两条不该有的弧线
+            val panelShape = when (placement) {
+                OverlayPlacement.Bottom -> when (shape) {
+                    is RoundedCornerShape -> RoundedCornerShape(
+                        topStart = shape.topStart,
+                        topEnd = shape.topEnd,
+                        bottomEnd = CornerSize(0.dp),
+                        bottomStart = CornerSize(0.dp),
+                    )
+
+                    else -> shape
+                }
+
+                OverlayPlacement.Center -> shape
+            }
+            // 底色：没有真快照时（浮层挂在组合根，LayerBackdrop 是 null）不能把 Surface
+            // 交给透明 —— 半透明色层下面是别的页面的正文，条目之间会透字。这时用 0.97 实色，
+            // 玻璃只留边和反光。有快照时保持原样（真折射，色层由快照负责）
+            val glassOn = policy.isActiveFor(GlassTarget.PANEL)
+            val refracts = glassOn &&
+                policy.paintFor(GlassTarget.PANEL) == GlassPaint.BACKDROP &&
+                backdrop != null
+            val panelBackdrop = if (glassOn && !refracts) {
+                containerColor.copy(alpha = PANEL_BACKDROP_ALPHA)
+            } else {
+                containerColor
+            }
+            // 位置用的 insets 按形态分开：
+            //   Bottom — 面板**贴到窗口底边**（和 M3 底部弹窗一样）。navigationBars 不再把
+            //     面板往上顶：一顶起来它的下边缘就悬在屏幕上，底部圆角也跟着露出来。手势条
+            //     那一带改成“面板内部的下内边距”，见下面 Column。
+            //   Center — 对话框居中于“键盘和手势条都不占”的那块区域，所以仍是并集。
+            val panelInsets = when (placement) {
+                OverlayPlacement.Bottom -> WindowInsets.ime
+                OverlayPlacement.Center -> WindowInsets.ime.union(WindowInsets.navigationBars)
+            }
+            // 手势条那一带由面板**内部**补内边距（见下面 Column），所以在面板位置这一层
+            // 只消费键盘 inset；navigationBars 故意留着不消费 —— 内层要按 layout-фаза 读它，
+            // 而在组合阶段读（`asPaddingValues`）会在键盘每推进一帧时重组，那就是抖的来源
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -446,7 +497,9 @@ private fun OverlayLayer(
                     .windowInsetsPadding(panelInsets)
                     // 面板把这几个 inset 吃掉：调用点里已经写好的 `.imePadding()` 再读会拿到 0。
                     // 之前没人 consume，面板和内容各改一次高度 —— 这是抖的第二个来源
-                    .consumeWindowInsets(panelInsets),
+                    .consumeWindowInsets(
+                        if (placement == OverlayPlacement.Bottom) WindowInsets.ime else panelInsets,
+                    ),
             ) {
                 val horizontal = when (placement) {
                     OverlayPlacement.Bottom -> Modifier
@@ -500,30 +553,46 @@ private fun OverlayLayer(
                             }
                         )
                         .then(
-                            if (policy.isActiveFor(GlassTarget.PANEL)) {
+                            if (glassOn) {
                                 Modifier.glassSurfaceFor(
                                     target = GlassTarget.PANEL,
-                                    shape = shape,
+                                    shape = panelShape,
                                     policy = policy,
                                     backdrop = backdrop,
-                                    containerColor = containerColor,
+                                    containerColor = panelBackdrop,
+                                    // 密度已经由底色的 0.97 承担，玻璃的 tint 关掉：
+                                    // 它只画边、反光和内阴影
+                                    tintAlphaScale = if (refracts) 1f else 0f,
                                 )
                             } else {
                                 Modifier
                             }
                         ),
-                    shape = shape,
-                    color = policy.containerColorFor(GlassTarget.PANEL, containerColor),
+                    shape = panelShape,
+                    color = if (glassOn && !refracts) {
+                        panelBackdrop
+                    } else {
+                        policy.containerColorFor(GlassTarget.PANEL, containerColor)
+                    },
                     contentColor = contentColor,
                     // 玻璃自己带内外阴影；没开玻璃时补一层外投影，观感对上 M3 的弹窗
-                    tonalElevation = if (policy.isActiveFor(GlassTarget.PANEL)) 0.dp else tonalElevation,
-                    shadowElevation = if (policy.isActiveFor(GlassTarget.PANEL)) 0.dp else 8.dp,
+                    tonalElevation = if (glassOn) 0.dp else tonalElevation,
+                    shadowElevation = if (glassOn) 0.dp else 8.dp,
                 ) {
                     val scrollState = rememberScrollState()
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(contentPadding)
+                            // 贴底的面板把手势条这一带放在内部：面板本身到屏幕底边，内容不钻进去。
+                            // inset 在 layout-фаза 读（`windowInsetsPadding`），不触发重组
+                            .then(
+                                if (placement == OverlayPlacement.Bottom) {
+                                    Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+                                } else {
+                                    Modifier
+                                }
+                            )
                             // 对话框内容可能比上限高：给它自己的滚动，而不是被 Surface 裁掉。
                             // 底部弹窗不加：调用点的内容里有 `weight(1f)`，放进滚动容器会量成 0
                             .then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier),

@@ -76,13 +76,25 @@ oauth/                     OAuth-провайдеры для аккаунтов
 | `nfc` | чтение и запись NDEF-меток |
 | `keystore` | генерация ключей, подпись, шифрование в Android Keystore |
 | `files` | файловый менеджер, SAF-деревья, архивы |
-| `workspace` | shell в proot, фоновые процессы, файлы песочницы |
+| `workspace` | shell в proot, фоновые процессы, файлы песочницы — не тумблер: включается привязкой рабочей среды к ассистенту |
 | `ssh` | команды, SFTP, сохранённые хосты |
 | `browser` | навигация, чтение страницы, клики, eval JS |
 | `shizuku` | shell с привилегиями без root |
 | `telegram` | управление ботом из чата |
 | `media` | воспроизведение, сканер медиа, громкость |
 | `cron`, `workflow` | создание расписаний и автоматизаций из чата |
+
+Таблица — про крупные группы; в `LocalToolOption` их 47, и в ней же живут
+`javascript_engine`, `time_info`, `clipboard`, `tts`, `ask_user`, `chart_display`,
+`battery`, `audio_info`, `wifi_info`, `sensors`, `storage_info`, `toast`,
+`notification`, `share`, `torch`, `vibrate`, `brightness`, `volume`, `media_scanner`,
+`download`, `location`, `camera_photo`, `mic_recorder`, `speech_to_text`, `fingerprint`,
+`app_launcher`, `termux`, `notification_listener`, `mcp_control`, `external_automation`,
+`reliability`, `sub_agents`, `cost_guards`, `skill_import`, `js_skills`,
+`system_intents`, `wallpaper`, `external_storage`, `archive`, `keyboard_control`,
+`phone_use`. Плюс три набора, которые тумблерами не управляются: `workspace_*` (по
+привязке рабочей среды), `mcp__*` (по включённым MCP-серверам) и `search_web` /
+`scrape_web` / `web_fetch` / `web_extract` (по настройкам поиска).
 
 Полный набор на один ход собирает `ChatToolFactory`: память, поиск, локальные
 тулы, недавние чаты, workspace, скиллы и MCP.
@@ -156,6 +168,69 @@ cron плюс `@every Ns`, переживает перезагрузку и batt
 ciphertext). Строки старого формата без префикса читаются как есть и
 перезаписываются зашифрованными при следующем сохранении. Бэкап, восстановленный на
 другом устройстве, эти строки расшифровать не может — это осознанно.
+
+## Песочница
+
+`workspace_shell` — не Termux и не Shizuku: команда запускается в PRoot поверх
+установленного Rootfs (пресет — `ubuntu-base-24.04.3-base-arm64.tar.gz`). Реальный процесс идёт
+под uid приложения; `--root-id` только подменяет идентичность внутри (`USER=root`,
+`HOME=/root`), root на телефоне это не даёт. Сеть не изолирована — доступно всё, что
+умеет само приложение; `RootfsPatcher` при каждом запуске переписывает
+`etc/resolv.conf`, `etc/hosts`, `etc/hostname`, `default/locale` и добавляет
+android-GID'ы в `etc/group`.
+
+Что монтируется (`-b`, `ProotShellRunner.prootArgs`):
+
+| что | куда | режим |
+|---|---|---|
+| файлы рабочей среды `files/workspaces/<root>/files` | `/workspace` | запись, cwd по умолчанию |
+| скиллы приложения | `/skills` | запись |
+| встроенные скиллы | `/builtin_skills` | только чтение |
+| выгрузка длинных ответов инструментов | `/tool_outputs` | только чтение |
+| вложения из чата | `/upload` | только чтение |
+| каталоги внешней памяти из настроек рабочей среды | тот же абсолютный путь | по настройке каталога |
+| `/dev`, `/proc`, `/sys` телефона | те же пути | только чтение |
+
+Дальше Rootfs ничего не видит: `/data/data/...`, чужие приложения и внутренняя память
+телефона недоступны, пока каталог не примонтирован вручную.
+
+Ограничения и числа:
+
+- **Rootfs обязателен.** Признак готовности — `/bin/sh` внутри Rootfs; пока
+  `WorkspaceShellStatus != READY`, `ChatToolFactory` не отдаёт ни одного `workspace_*`
+  инструмента, и модель просто не знает, что песочница есть.
+- **Подтверждение.** `workspace_shell` и `workspace_run_background` по умолчанию
+  спрашивают разрешение (`WorkspaceToolDefaultApprovals`), снимается тумблером в
+  настройках самой рабочей среды. Глобальный «Always allow» на `workspace_*` не
+  действует — `ChatService.isToolAutoApproved` явно отсекает этот префикс. Снимают его
+  YOLO-режим, «Разрешить в этом чате», тумблер рабочей среды и headless-прогоны без
+  канала подтверждения (cron, субагенты, workflow, external automation). Telegram не
+  headless в этом смысле: у бота свой inline-аппрув, и YOLO его тоже не обходит.
+- **HARDLINE.** `workspace_shell` / `workspace_run_background` проходят через тот же
+  `HardlineCommandGuard`, что и Termux: `rm -rf /`, `mkfs`, `dd` на блочное устройство,
+  fork-бомбы, `shutdown`/`reboot`, `base64 | sh` отклоняются до подтверждения.
+- **Таймауты.** `timeout` у `workspace_shell` — 30 с по умолчанию (тот же дефолт, что у
+  файловых операций), потолок 600 с; сверху общий бюджет хода 10 минут
+  (`ToolRuntimeLimits.turnBudgetMs`). Отмена корутины реально убивает proot
+  (`runInterruptible` → `terminateProot`), а не оставляет его висеть.
+- **Вывод.** 128 КиБ на поток (`MAX_OUTPUT_CHARS`), дальше `truncated=true`; ответ
+  инструмента сверх 32 КиБ целиком уезжает в `/tool_outputs/<uuid>.txt` с превью.
+- **Фон.** `run_in_background` — это `BackgroundShellManager`: до 5 процессов на беседу,
+  чтение отдаёт 16 КиБ с отметкой `skippedBytes`, лог лежит в
+  `/tmp/rikkahub/background/<id>.log` внутри Rootfs. Процесс, оставленный через `&`
+  внутри обычного вызова, умирает вместе с ним (`--kill-on-exit`).
+- **Чего нет.** chroot и namespaces не создаются, mount внутри песочницы не сделать,
+  `/tmp` в Rootfs чистится при старте приложения, а на внешней памяти (FUSE) ломаются
+  жёсткие и символьные ссылки — PRoot'овский `link2symlink` при неудаче переименовывает
+  оригинал в скрытый `.l2s.*`. Поэтому промпт отправляет `git` и сборки в `/workspace`.
+- **Файловые инструменты.** `workspace_write_file` / `_edit_file` / `_create_folder`
+  живут только у локальной рабочей среды (`WorkspaceCapabilities.fileWriteTools`); в
+  SSH-рабочей среде писать можно только через shell.
+
+Результат — обычная карточка в чате: заголовок из `description`, до 8 строк вывода,
+полный stdout/stderr по тапу (`ShellToolUI`). Живого терминала из инструмента нет;
+интерактивный терминал поднимается со страницы рабочей среды через
+`ProotShellRunner.terminalLaunch`.
 
 ## Оформление
 

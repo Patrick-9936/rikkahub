@@ -112,6 +112,15 @@ data class DesignTokens(
 
 private fun material3Tokens(appearance: AppearanceSetting): DesignTokens = DesignTokens(
     language = DesignLanguage.MATERIAL3,
+    // 材料只从这里读 `glassScope` / `glassLevel`，所以「Material 3 = 没有玻璃」不是靠这里
+    // 硬归零来保证的，而是靠**写入侧**的三条不变量：
+    //   1. 默认值就是 0 级 + scope OFF（[AppearanceSetting.DEFAULT]）；
+    //   2. 切到没有玻璃的语言时 [AppearanceSetting.withProfileOf] 强制归零；
+    //   3. 「重置外观」写回 [AppearanceSetting.DEFAULT]。
+    // 这里不写 `if (language == MATERIAL3) level = 0`：玻璃是独立于语言的旧开关，
+    // 首启向导（OnboardingStep.Appearance）正是靠「语言仍是 MATERIAL3 + 打开玻璃」工作，
+    // 在这里归零会让向导里选的那档玻璃变成死按钮。零档时 GlassPolicy.isEnabled 为 false，
+    // 所有表面拿到的都是改动前的实色，一层玻璃都不会画。
     surfaces = Material3SurfaceRenderer(
         policy = GlassPolicy(
             scope = appearance.glassScope,

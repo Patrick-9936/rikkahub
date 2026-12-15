@@ -173,6 +173,13 @@ object HardlineCommandGuard {
                 checkCommand(input["command"]?.jsonPrimitive?.contentOrNull)
             toolName == "shizuku_exec" ->
                 checkCommand(input["command"]?.jsonPrimitive?.contentOrNull)
+            // workspace_shell and its background twin run commands inside the local proot
+            // Rootfs. The sandbox bounds the blast radius (the phone's system is not the
+            // Rootfs), but `rm -rf /` still erases the installed Rootfs, `rm -rf /etc` breaks
+            // it beyond repair, and `shutdown` there is just a no-op that confuses the model,
+            // so the same floor applies. /workspace itself stays a normal approval decision.
+            toolName == "workspace_shell" || toolName == "workspace_run_background" ->
+                checkCommand(input["command"]?.jsonPrimitive?.contentOrNull)
             // Sub-agent dispatch — the spawned LLM gets the parent's full tool surface
             // headlessly, so a `task` / `prompt` containing a literal hardline-blocked
             // command (e.g. `rm -rf /`) shouldn't be authorised even if the parent

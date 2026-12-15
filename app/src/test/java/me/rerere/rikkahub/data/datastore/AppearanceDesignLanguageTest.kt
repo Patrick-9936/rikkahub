@@ -151,6 +151,27 @@ class AppearanceDesignLanguageTest {
         assertEquals(GlassScope.SURFACES, normalized.glassScope)
     }
 
+    // 切到没有玻璃的语言时玻璃必须归零：否则屏幕上还留着玻璃层，页面还在为它录快照
+    @Test
+    fun `switching to a language without glass turns glass off`() {
+        val glassy = AppearanceSetting(
+            designLanguage = DesignLanguage.LIQUID_GLASS,
+            profileAppliedFor = DesignLanguage.LIQUID_GLASS,
+            glassLevel = 2,
+            glassScope = GlassScope.SURFACES,
+        )
+
+        val flat = glassy.withProfileOf(DesignLanguage.MATERIAL3)
+
+        assertEquals(0, flat.glassLevel)
+        assertEquals(GlassScope.OFF, flat.glassScope)
+        assertEquals(DesignLanguage.MATERIAL3, flat.designLanguage)
+        // 档位不算丢：切回 Liquid Glass 时推荐档位会重新写进去
+        val back = flat.withProfileOf(DesignLanguage.LIQUID_GLASS)
+        assertEquals(2, back.glassLevel)
+        assertEquals(GlassScope.SURFACES, back.glassScope)
+    }
+
     // normalized() 不看语言：它只夹范围，不解释
     @Test
     fun `normalization keeps the language untouched`() {
