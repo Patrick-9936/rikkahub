@@ -117,7 +117,7 @@ fun Settings.getChatModelOf(conversation: Conversation): Model? {
     // 固定的模型被删除后退回助手当前的模型，内置搜索也跟随该模型自身的开关
     val pinned = config.chatModelId?.let { findModelById(it) } ?: return assistantModel
     // 固定在 Auto 上的老会话，用户配好自有模型后跟着解析过去
-    val model = resolveChatModel(pinned.id) ?: assistantModel
+    val model = resolveChatModel(pinned.id) ?: assistantModel ?: return null
     return model.copy(
         tools = if (config.builtInSearch) model.tools + BuiltInTools.Search else model.tools - BuiltInTools.Search
     )
