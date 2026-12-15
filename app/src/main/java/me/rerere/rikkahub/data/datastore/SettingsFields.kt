@@ -177,6 +177,7 @@ internal val SETTINGS_FIELDS: List<SettingsField<*, *>> = with(SettingsStore) {
         // 模型选择
         json(FAVORITE_MODELS, Settings::favoriteModels) { copy(favoriteModels = it) },
         uuid(SELECT_MODEL, Settings::chatModelId) { copy(chatModelId = it) },
+        plain(PREFER_AUTO_CHAT_MODEL, Settings::preferAutoChatModel) { copy(preferAutoChatModel = it) },
         uuid(FAST_MODEL, Settings::fastModelId) { copy(fastModelId = it) },
         reasoningLevel(FAST_MODEL_REASONING_LEVEL, Settings::fastModelReasoningLevel) {
             copy(fastModelReasoningLevel = it)

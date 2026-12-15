@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.datastore
 
 import me.rerere.ai.provider.Model
+import me.rerere.ai.provider.ModelType
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.asr.ASRProviderSetting
 import me.rerere.rikkahub.data.model.Assistant
@@ -34,12 +35,36 @@ fun List<ProviderSetting>.findModelById(uuid: Uuid): Model? {
 }
 
 /**
+ * 用户自己配置并启用中的第一个聊天模型。内置 Auto 不算：它是 RikkaHub 的免费兜底，
+ * 用户配好自己的模型之后不该再替用户做选择。
+ */
+fun Settings.firstEnabledUserChatModel(): Model? =
+    providers.asSequence()
+        .filter { it.enabled }
+        .flatMap { it.models.asSequence() }
+        .firstOrNull { it.type == ModelType.CHAT && it.id != DEFAULT_AUTO_MODEL_ID }
+
+/**
+ * 解析聊天模型的最终取值。
+ *
+ * [id] 指向 Auto、为空或已失效时改用 [firstEnabledUserChatModel]；只有用户确实什么都没配，
+ * 才落回 Auto——它是内置的免费服务，空着比没有强。
+ */
+fun Settings.resolveChatModel(id: Uuid?): Model? {
+    val selected = findModelById(id)
+    // явный выбор Auto — это осознанное «хочу бесплатный», а не забытая настройка
+    if (preferAutoChatModel && selected != null) return selected
+    if (selected != null && selected.id != DEFAULT_AUTO_MODEL_ID) return selected
+    return firstEnabledUserChatModel() ?: selected
+}
+
+/**
  * 当前助手的聊天模型，助手没有单独指定时用全局聊天模型。
  *
  * 已持久化的会话有自己的配置快照，应改用 [me.rerere.rikkahub.data.model.getChatModelOf]。
  */
 fun Settings.getCurrentChatModel(): Model? {
-    return findModelById(this.getCurrentAssistant().chatModelId ?: this.chatModelId)
+    return resolveChatModel(this.getCurrentAssistant().chatModelId ?: this.chatModelId)
 }
 
 private const val FALLBACK_CONTEXT_COMPACTION_TARGET_TOKENS = 2_000

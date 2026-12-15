@@ -58,19 +58,30 @@ fun glassBorderAlpha(level: Int): Float = when (level.coerceIn(0, 3)) {
     else -> 0.62f
 }
 
-/** 顶部 specular 亮带的透明度（iOS 那块「玻璃上面有一层光」） */
+/**
+ * 顶部 specular 亮带的透明度（iOS 那块「玻璃上面有一层光」）。
+ *
+ * 值比最早的版本高（0.10/0.18/0.26 → 0.14/0.22/0.30）：这是**不采样**的表面上唯一能
+ * 立刻看出「料是亮的」的线索，而它便宜（一次渐变 + 一条描边，在 `drawWithCache` 里）。
+ */
 fun glassSpecularAlpha(level: Int): Float = when (level.coerceIn(0, 3)) {
+    0 -> 0f
+    1 -> 0.14f
+    2 -> 0.22f
+    else -> 0.30f
+}
+
+/**
+ * 边缘色散（青 / 品红彩边）的透明度：纯色背景上能看出「这是一块有厚度的玻璃」。
+ *
+ * 1 级也有 0.10 了：以前 1 级完全是 0，于是最常用的一档看起来像「磨砂贴纸」。
+ * 描边宽度是 1dp（`drawGlassBody` 里 `borderWidth * 2f`，被形状裁掉外侧一半），
+ * 所以这条彩边永远是**贴着轮廓的一圈细线**，不是滤镜。
+ */
+fun glassChromaticAlpha(level: Int): Float = when (level.coerceIn(0, 3)) {
     0 -> 0f
     1 -> 0.10f
     2 -> 0.18f
-    else -> 0.26f
-}
-
-/** 边缘色散（青 / 品红彩边）的透明度：纯色背景上能看出「这是一块有厚度的玻璃」 */
-fun glassChromaticAlpha(level: Int): Float = when (level.coerceIn(0, 3)) {
-    0 -> 0f
-    1 -> 0f
-    2 -> 0.16f
     else -> 0.26f
 }
 
@@ -218,6 +229,43 @@ fun glassSpec(level: Int): GlassSpec {
     )
 }
 
+/**
+ * Сжатая оптика для **маленьких сэмплирующих** поверхностей — контролов.
+ *
+ * Зачем отдельная функция, а не «тот же spec с другим тинтом»: `glassSpec` рассчитан на площадь
+ * карточки/панели. На кнопке 40dp он даёт blur 8–14dp с запасом `1.5×blur` за краями —
+ * это запись размером в две кнопки, где 90% пикселей снаружи фигуры. Отсюда:
+ *
+ * | параметр | карточка (2 级) | контрол (2 级) |
+ * |---|---|---|
+ * | blur | 14dp | 3dp |
+ * | кромка (`refractionHeightDp`) | 20dp | 4dp |
+ * | преломление | 28dp | 6dp |
+ * | дисперсия | 1.5dp | 1.2dp |
+ * | внутренняя тень | 10dp | 4dp |
+ *
+ * Всё, что относится к «стеклянности» (кромка, specular, цветная кайма), наоборот, чуть выше:
+ * на маленькой площади широкий градиент не помещается, и толщину приходится показывать линией.
+ * Форма возвращаемого типа та же ([GlassSpec]), так что шейдер и `drawGlassBody` не знают,
+ * откуда пришли числа.
+ */
+fun glassCompactSpec(level: Int): GlassSpec {
+    val l = level.coerceIn(1, 3)
+    val base = glassSpec(l)
+    return base.copy(
+        blurRadiusDp = if (l >= 2) 3 else 2,
+        refractionHeightDp = if (l >= 2) 4 else 3,
+        refractionAmountDp = if (l >= 2) 6 else 4,
+        dispersionAmountDp = if (l >= 2) 1.2f else 0.8f,
+        innerShadowRadiusDp = 4,
+        innerShadowAlpha = base.innerShadowAlpha * 0.7f,
+        // Тонкая стенка темнее толстой: без этого кнопка выглядит протёртой
+        edgeDarkenAlpha = (base.edgeDarkenAlpha * 1.25f).coerceAtMost(0.3f),
+        specularAlpha = (base.specularAlpha * 1.2f).coerceAtMost(0.5f),
+        specularFalloff = base.specularFalloff + 0.4f,
+    )
+}
+
 /*
  * ── 覆盖范围 × 等级 → 参数 ──
  *
@@ -241,14 +289,19 @@ enum class GlassTarget {
     BUTTON,
 
     /**
-     * Ручки управления: кнопки в списках/карточках, круглые иконочные кнопки, трек `Switch`,
-     * `FilterChip`, сегмент, строка меню.
+     * Ручки управления: кнопки в списках/карточках, круглые иконочные кнопки, `FilterChip`,
+     * сегмент.
      *
-     * Отличие от [BUTTON] — не в толщине, а в **цене кадра**: кнопок и контролов на экране
-     * десятки, и каждая с настоящим сэмплированием — это десяток лишних проходов blur/refraction
-     * на кадр. Поэтому CONTROL **никогда** не сэмплирует: только тинт + кромка + specular.
-     * На 40dp кнопке излом фона всё равно не разглядеть, а счётчик квоты на них не тратится —
-     * значит он остаётся карточкам, где площадь в разы больше (см. GlassSurface.kt).
+     * Раньше CONTROL **никогда** не сэмплировал: на экране их десятки, и каждое сэмплирование —
+     * отдельная offscreen-запись. Теперь сэмплирует, но по **своим** правилам:
+     *
+     * - своя маленькая квота ([MAX_CONTROL_GLASS_SAMPLING_LAYERS], 6 на экран), а не квота карточек;
+     * - **сжатая оптика** ([glassCompactSpec]): blur 2–3dp вместо 8–14dp, кромка 3–4dp,
+     *   преломление 4–6dp. На кнопке 40dp полный blur — это только шум;
+     * - тинт в полосе 0.28–0.36, иначе подложку под контролом не видно;
+     * - за квотой — прежний [GlassPaint.TINT] (тинт + кромка + specular), без полу-стекла.
+     *
+     * По площади это дешевле одной карточки: 6 контролов 40×40dp ≈ 2.6% экрана.
      */
     CONTROL,
 
@@ -299,13 +352,14 @@ fun glassTargetLevel(scope: GlassScope, level: Int, target: GlassTarget): Int {
  * 取样的是那层 window 自己的图层，拿不到页面内容。那里诚实地只做底色 + 亮边，
  * 不假装有折射（详见 GlassSurface.kt 的注释）。
  *
- * CARD/BUTTON/LIST_ITEM здесь остаются [GlassPaint.TINT] — это ответ про **эту** функцию,
+ * CARD/BUTTON/CONTROL здесь остаются [GlassPaint.TINT] — это ответ про **эту** функцию,
  * которая ничего не знает о сцене. Апгрейд до настоящего сэмплирования делает
- * `glassSurfaceFor`: карточка и кнопка при наличии `SceneBackdrop.page` сэмплируют фон
+ * `glassSurfaceFor`: карточка, кнопка и контрол при наличии `SceneBackdrop.page` сэмплируют фон
  * страницы (см. `SceneBackdrop.kt`). Так чистая функция остаётся чистой, а её тесты не врут.
  *
- * [GlassTarget.CONTROL] остаётся TINT **навсегда** и здесь, и в `glassSurfaceFor`:
- * `samplesPageSnapshot` для него false. Это не «пока не доделали» — это бюджет кадра.
+ * [GlassTarget.CONTROL] тоже апгрейдится в `glassSurfaceFor`, но со своей квотой и своей
+ * (сжатой) оптикой — см. [glassCompactSpec]. Здесь он остаётся TINT, потому что без сцены
+ * сэмплировать нечего.
  */
 fun glassTargetPaint(
     scope: GlassScope,
@@ -325,20 +379,47 @@ fun glassTargetPaint(
 /**
  * 表面的底色不透明度。
  *
- * 面板沿用滑块那一套「越厚越透」；卡片/按钮/气泡要承载文字，在基础值上补一点实色，
- * 否则 3 级玻璃配浅色壁纸会把正文吞掉。上限 0.92：再怎么玻璃也得能读。
+ * У панелей своя шкала 0.35 → 0.32, а не «значение слайдера + 0.06». Причина:弹窗、菜单、
+ * 底部弹窗 живут в собственном окне, под ними нет ни blur, ни преломления — плотная заливка
+ * там ничего не покупает, она просто превращает стекло в плиту. Читаемость держат кромка,
+ * «срез» света сверху и то, что сама M3-подложка (`surfaceContainer*`) остаётся светлой
+ * или тёмной по теме.
+ *
+ * 卡片/气泡要承载文字，在基础值上补一点实色；上限 0.92：再怎么玻璃也得能读。
+ *
+ * Кнопки и контролы сидят в полосе 0.28–0.36: именно из-за прежних 0.50–0.62 подложка
+ * под ними не читалась. Плотность «брендовой» заливки (0.66) возвращают вызывающие
+ * через `tintAlphaScale` — см. `GlassButtons.kt`.
  */
 fun glassTargetTintAlpha(scope: GlassScope, level: Int, target: GlassTarget): Float {
     val effective = glassTargetLevel(scope, level, target)
     if (effective <= 0) return 0f
-    val bump = when (target) {
-        GlassTarget.BAR -> 0f
-        GlassTarget.PANEL -> 0.06f
-        GlassTarget.CARD -> 0.22f
-        GlassTarget.BUTTON, GlassTarget.CONTROL -> 0.20f
-        GlassTarget.LIST_ITEM -> 0.34f
+    return when (target) {
+        GlassTarget.BAR -> glassTintAlpha(effective)
+        GlassTarget.PANEL -> (0.36f - 0.02f * (effective - 1))
+            .coerceAtMost(PANEL_TINT_ALPHA_CAP)
+        GlassTarget.CARD -> (glassTintAlpha(effective) + 0.22f).coerceIn(0f, 0.92f)
+        // Кнопки, чипы, сегменты, иконочные кнопки: одна полоса на все три уровня,
+        // потому что уровень у CONTROL всё равно упирается в 2 (см. glassTargetLevel)
+        GlassTarget.BUTTON, GlassTarget.CONTROL -> controlTintAlpha(effective)
+        GlassTarget.LIST_ITEM -> (glassTintAlpha(effective) + 0.34f).coerceIn(0f, 0.92f)
     }
-    return (glassTintAlpha(effective) + bump).coerceIn(0f, 0.92f)
+}
+
+/** Потолок заливки панелей: выше этого стекло читается как «тонированная плита» */
+private const val PANEL_TINT_ALPHA_CAP: Float = 0.35f
+
+/**
+ * Заливка контролов: 1 级 самый плотный в этой полосе, 2 级 уже заметно прозрачнее.
+ *
+ * 0.28–0.36 — не вкус, а диапазон, в котором под кнопкой видно подложку и при этом
+ * подпись/иконка не тонут в ней. Всё, что плотнее, должно приходить из `tintAlphaScale`
+ * (залитая брендовая кнопка), а не отсюда: у контурной кнопки и чипа нет своей краски.
+ */
+private fun controlTintAlpha(level: Int): Float = when (level.coerceIn(0, 3)) {
+    0 -> 0f
+    1 -> 0.36f
+    else -> 0.30f
 }
 
 /** 这个范围下一共有哪些表面会被涂上玻璃，设置页的说明文字和测试都用它 */

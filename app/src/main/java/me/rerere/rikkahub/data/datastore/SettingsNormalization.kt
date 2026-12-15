@@ -6,7 +6,21 @@ import me.rerere.rikkahub.data.gemini.DENIED_MODEL_IDS
 
 /** 读盘后和每次修改后都要过一遍，保证内存里的设置始终是规整的。 */
 internal fun Settings.normalized(): Settings =
-    withBuiltInDefaults().withoutInvalidReferences().withValuesInRange()
+    withBuiltInDefaults().preferUserChatModel().withoutInvalidReferences().withValuesInRange()
+
+/**
+ * 内置 Auto 只是免费兜底。用户自己启用提供商并加了模型之后，默认聊天模型从 Auto（或一个
+ * 已经失效的旧 id）挪到第一个自有聊天模型——加完模型直接在聊天里就是它，不用再回设置页
+ * 手动挑一遍。什么都没配时原样保留 Auto。
+ */
+private fun Settings.preferUserChatModel(): Settings {
+    //玩家 сам выбрал бесплатный Auto — не трогаем
+    if (preferAutoChatModel) return this
+    val current = findModelById(chatModelId)
+    if (current != null && current.id != DEFAULT_AUTO_MODEL_ID) return this
+    val model = firstEnabledUserChatModel() ?: return this
+    return copy(chatModelId = model.id)
+}
 
 /**
  * `models` transform for the [ProviderSetting.GeminiOAuth] branch below: de-duplicate by id, then

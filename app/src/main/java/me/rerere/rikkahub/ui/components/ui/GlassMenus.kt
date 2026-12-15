@@ -37,15 +37,34 @@ import me.rerere.rikkahub.ui.components.glass.rememberPanelPolicy
  *
  * ── Снекбар ──
  *
- * Снекбар живёт внутри окна страницы, но он не должен просвечивать: под ним текст сообщения
- * на `inverseOnSurface`. Поэтому плотность поднята до 0.82 — стекло там читается кромкой и
- * светом, а не прозрачностью. Ни одного лишнего прохода: это `GlassTarget.CONTROL`.
+ * Снекбар живёт внутри окна страницы, и соблазн сэмплировать у него есть — но под ним текст
+ * сообщения, который он обязан перекрывать: 0.82 оставляет сквозь себя 18%, blur под ним
+ * всё равно не читается, а проход оплачивается. Поэтому `allowSampling = false`, и плотность
+ * остаётся высокой — это **единственное** исключение из потолка 0.35, и оно про читаемость,
+ * а не про вкус: инверсная пара `inverseSurface`/`inverseOnSurface` на 0.35 даёт ~2.4:1.
  */
+
+/** Потолок заливки Popup-поверхностей (меню, диалог в чужом окне): см. popoverScale */
+private const val MAX_POPOVER_TINT_ALPHA: Float = 0.35f
 
 /** Во сколько раз поднять заливку, чтобы она была не ниже [min]. Та же логика, что у кнопок. */
 private fun denseScale(policy: GlassPolicy, target: GlassTarget, min: Float): Float {
     val alpha = policy.tintAlphaFor(target)
     return if (alpha <= 0f) 1f else (min / alpha).coerceAtLeast(1f)
+}
+
+/**
+ * Потолок заливки для Popup-поверхности: **не плотнее** [max].
+ *
+ * Меню — это плёнка, которая должна читаться как стекло, а не как тёмная плита поверх
+ * такого же по яркости фона. Поднимать ей плотность (старые 0.72) бессмысленно ещё и потому,
+ * что пиксели под меню и так настоящие: Popup-окно прозрачное, а собственного сэмплирования
+ * у него нет. Читаемость держат кромка, «срез» сверху и сама M3-подложка `containerColor`.
+ */
+private fun popoverScale(policy: GlassPolicy, target: GlassTarget, max: Float): Float {
+    val alpha = policy.tintAlphaFor(target)
+    if (alpha <= 0f) return 1f
+    return (max / alpha).coerceAtMost(1f)
 }
 
 /**
@@ -80,9 +99,10 @@ fun GlassDropdownMenu(
             shape = shape,
             policy = policy,
             containerColor = containerColor,
-            // 0.44 на 2 уровне — это ещё читаемое меню, но уже не текст на стекле:
-            // поднимаем до 0.72, иначе строки прыгают по контрасту вместе с обоями
-            tintAlphaScale = denseScale(policy, target, 0.72f),
+            // Потолок 0.35: меню не должно быть плотнее фона вокруг. Под ним настоящие
+            // пиксели страницы (Popup прозрачный), поэтому прозрачность здесь не «пустота»,
+            // а честное отсутствие линзы — см. комментарий к popoverScale.
+            tintAlphaScale = popoverScale(policy, target, MAX_POPOVER_TINT_ALPHA),
             dropShadow = glassOn,
         ),
         offset = offset,
@@ -134,6 +154,9 @@ fun GlassSnackbar(
             policy = policy,
             containerColor = containerColor,
             tintAlphaScale = denseScale(policy, target, 0.82f),
+            // Плашка обязана перекрывать текст сообщения под собой: сэмплировать ей нечего
+            // показать (18% прозрачности от 0.82 не показывают blur), а проход стоит денег
+            allowSampling = false,
         ),
         actionOnNewLine = actionOnNewLine,
         shape = shape,

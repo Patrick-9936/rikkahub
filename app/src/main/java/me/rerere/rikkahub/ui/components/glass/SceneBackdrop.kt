@@ -23,7 +23,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
  * | роль            | кто                             | что под ним        | снапшот |
  * |-----------------|---------------------------------|--------------------|---------|
  * | [chrome]        | BAR, PANEL (капсулы, ввод, шторки) | уезжающий контент | фон + контент |
- * | [page]          | CARD, BUTTON (карточки, кнопки) | только фон страницы | только фон |
+ * | [page]          | CARD, BUTTON, CONTROL (карточки, кнопки) | только фон страницы | только фон |
  *
  * `page` записывается один раз и содержит **только компонент фона** (см. `AssistantBackground`),
  * поэтому его цена — одна композиция фона, а не вторая запись списка.
@@ -119,7 +119,7 @@ fun Modifier.glassChromeSource(scene: SceneBackdrop): Modifier =
 /**
  * Может ли эта поверхность сэмплировать [SceneBackdrop.page].
  *
- * BAR/PANEL живут над контентом — им нужен `chrome`. CARD/BUTTON лежат в контенте и видят
+ * BAR/PANEL живут над контентом — им нужен `chrome`. CARD/BUTTON/CONTROL лежат в контенте и видят
  * только фон под ним.
  *
  * LIST_ITEM (пузыри) сюда **не** входит, и это не забывчивость: их уровень прибит к 1
@@ -128,13 +128,13 @@ fun Modifier.glassChromeSource(scene: SceneBackdrop): Modifier =
  * на кадр. Как только заливка пузырей уедет в шейдер (§4.2a спеки) и появится осмысленный
  * лимит на экран, здесь будет одна строка: `LIST_ITEM -> true`.
  *
- * CONTROL (кнопки, чипы, трек `Switch`) не входит по той же причине, что и LIST_ITEM,
- * только сильнее: их на экране десятки, а площадь — 40dp. Им всегда [GlassPaint.TINT].
+ * CONTROL сэмплирует, но **не из этой квоты**: он ходит в свою
+ * ([LocalControlGlassLayerBudget], 6 на экран) и со сжатой оптикой ([glassCompactSpec]).
+ * Разница важна: снимок фона один на сцену, а ограничители — разные, потому что проход
+ * 40dp кнопки в двадцать раз меньше прохода карточки.
  */
 internal val GlassTarget.samplesPageSnapshot: Boolean
     get() = when (this) {
-        // Кнопки/контролы в контенте тоже стоят на фоне страницы, но их на экране десятки.
-        // Им даётся тинт, а не проход сэмплирования: см. GlassTarget.CONTROL.
-        GlassTarget.CARD, GlassTarget.BUTTON -> true
-        GlassTarget.BAR, GlassTarget.PANEL, GlassTarget.LIST_ITEM, GlassTarget.CONTROL -> false
+        GlassTarget.CARD, GlassTarget.BUTTON, GlassTarget.CONTROL -> true
+        GlassTarget.BAR, GlassTarget.PANEL, GlassTarget.LIST_ITEM -> false
     }

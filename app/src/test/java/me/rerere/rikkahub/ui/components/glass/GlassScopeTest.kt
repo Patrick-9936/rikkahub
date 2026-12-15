@@ -131,13 +131,17 @@ class GlassScopeTest {
             val a3 = glassTargetTintAlpha(GlassScope.FULL, 3, target)
             assertTrue("$target level 1 visible", a1 > 0f)
             assertTrue("$target must never be fully opaque", a1 <= 0.92f && a3 <= 0.92f)
-            // 有些目标（LIST_ITEM）等级被钳死，滑块不动它 —— 对这些只要求不忽明忽暗
+            // 有些目标（LIST_ITEM, CARD, BUTTON, CONTROL）等级被钳死，滑块不动它 ——
+            // 对这些只要求不忽明忽暗
             val saturates = glassTargetLevel(GlassScope.FULL, 1, target) ==
                 glassTargetLevel(GlassScope.FULL, 3, target)
             if (saturates) {
                 assertTrue("$target stays put when its level is clamped", a1 == a2 && a2 == a3)
             } else {
-                assertTrue("$target must get lighter as the level rises", a1 > a2 && a2 > a3)
+                assertTrue("$target must get lighter as the level rises", a1 > a2)
+                // Верхняя ступень может упереться в потолок уровня (карточки/контролы
+                // клэмпятся на 2), тогда 3 级 = 2 级 ровно, но не плотнее
+                assertTrue("$target must not get denser at the top", a2 >= a3)
             }
         }
         // 承载文字的表面要比纯面板更实，否则壁纸会把正文吞掉
@@ -150,10 +154,19 @@ class GlassScopeTest {
     }
 
     @Test
-    fun `controls never take a sampling slot`() {
-        // Кнопок и контролов на экране десятки: их цена — один drawWithCache, не проход сэмплирования.
-        // Значит и снапшот фона им не нужен, и квота карточек не тратится.
-        assertFalse(GlassTarget.CONTROL.samplesPageSnapshot)
+    fun `controls sampling path stays behind their own small budget`() {
+        // Кнопок и контролов на экране десятки, поэтому CONTROL сэмплирует только из **своей**
+        // квоты (6 на экран) и только со сжатой оптикой. Чистая функция про сцену не знает,
+        // так что paint здесь всё ещё TINT — апгрейд делает glassSurfaceFor.
+        assertTrue(GlassTarget.CONTROL.samplesPageSnapshot)
+        assertEquals(
+            MAX_CONTROL_GLASS_SAMPLING_LAYERS,
+            glassControlSamplingBudget(GlassScope.SURFACES, 2),
+        )
+        assertEquals(0, glassControlSamplingBudget(GlassScope.BARS, 2))
+        assertEquals(0, glassControlSamplingBudget(GlassScope.SURFACES, 0))
+        // Своя квота меньше «карточной»: проход кнопки дешевле, но их больше
+        assertTrue(MAX_CONTROL_GLASS_SAMPLING_LAYERS < MAX_PAGE_GLASS_SAMPLING_LAYERS)
         for (scope in GlassScope.entries) {
             for (level in 1..3) {
                 for (backdrop in listOf(true, false)) {
@@ -168,6 +181,20 @@ class GlassScopeTest {
                     )
                 }
             }
+        }
+    }
+
+    @Test
+    fun `control optics are narrower than card optics`() {
+        // На 40dp кнопке полный blur карточки — это запись в две кнопки ради шума.
+        for (level in 1..3) {
+            val card = glassSpec(level)
+            val control = glassCompactSpec(level)
+            assertTrue("blur at $level", control.blurRadiusDp < card.blurRadiusDp)
+            assertTrue("rim at $level", control.refractionHeightDp < card.refractionHeightDp)
+            assertTrue("refraction at $level", control.refractionAmountDp < card.refractionAmountDp)
+            // Но кромка не тоньше минимума шейдера, иначе преломление нечем показать
+            assertTrue("rim must stay visible at $level", control.refractionHeightDp >= 2)
         }
     }
 

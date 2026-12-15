@@ -144,6 +144,15 @@ internal fun Modifier.glassSurfaceInternal(
     litOptics: Boolean,
     takesSamplingSlot: Boolean,
     overdrawPadding: Boolean,
+    /**
+     * Готовая оптика вместо `glassSpec(level)`.
+     *
+     * Нужна контролам: у них та же «стеклянность», но в разы более узкая (blur 2–3dp,
+     * кромка 3–4dp) — см. [glassCompactSpec]. `null` = считать по уровню, как раньше.
+     */
+    specOverride: GlassSpec? = null,
+    /** Множитель для кромки/каймы на ручной отрисовке (контролы: 1.5) */
+    rimBoost: Float = 1f,
 ): Modifier {
     if (level <= 0 || paint == GlassPaint.NONE) return this
     // 想采样但拿不到快照/系统太老/着色器编译不过：退到手绘层，而不是什么都不画
@@ -171,6 +180,7 @@ internal fun Modifier.glassSurfaceInternal(
             tintColor = containerColor,
             tintAlpha = tintAlpha,
             edges = edges,
+            rimBoost = rimBoost,
         )
     }
     // 采样层配额用完（一屏多个弹窗时就可能撞上）：同样退到手绘层，观感几乎不变
@@ -181,10 +191,11 @@ internal fun Modifier.glassSurfaceInternal(
             tintColor = containerColor,
             tintAlpha = tintAlpha,
             edges = edges,
+            rimBoost = rimBoost,
         )
     }
 
-    val spec = remember(level) { glassSpec(level) }
+    val spec = remember(level, specOverride) { specOverride ?: glassSpec(level) }
     // Path 只在这个尺寸/方向/密度下有效，drawWithCache 做不到这里（onDrawSurface 是 DrawScope），
     // 所以自己拿一个缓存：尺寸不变时一帧都不会重建 Path
     val pathCache = remember(shape) { GlassPathCache() }
@@ -333,6 +344,8 @@ fun Modifier.glassSurfaceOverlay(
     tintAlpha: Float = glassTintAlpha(level),
     edges: Boolean = true,
     shaderOptics: Boolean = false,
+    /** Множитель кромки: 1 = как было; контролам даётся 1.5 ([CONTROL_RIM_BOOST]) */
+    rimBoost: Float = 1f,
 ): Modifier {
     if (level <= 0) return this
     return this.drawWithCache {
@@ -347,6 +360,7 @@ fun Modifier.glassSurfaceOverlay(
             widthPx = size.width,
             heightPx = size.height,
             borderWidthPx = borderWidth,
+            rimBoost = rimBoost,
         )
         onDrawBehind { drawGlassBody(path, paint) }
     }
@@ -393,11 +407,21 @@ internal class GlassBodyPaint(
     val widthPx: Float,
     val heightPx: Float,
     val borderWidthPx: Float,
+    /** Множитель кромки/каймы (контролы 1.5): рисуется одна линия, стоит она ноль */
+    rimBoost: Float = 1f,
 ) {
     // 顶部亮带和底部内阴影共用同一档强度（改动前就是这么画的）；shaderOptics 时交给着色器，这里不出
-    val specularAlpha: Float = if (edges && !shaderOptics) glassSpecularAlpha(level) else 0f
+    val specularAlpha: Float = if (edges && !shaderOptics) {
+        (glassSpecularAlpha(level) * rimBoost).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
     val borderAlpha: Float = if (edges) glassBorderAlpha(level) else 0f
-    val chromaticAlpha: Float = if (edges && !shaderOptics) glassChromaticAlpha(level) else 0f
+    val chromaticAlpha: Float = if (edges && !shaderOptics) {
+        (glassChromaticAlpha(level) * rimBoost).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 }
 
 internal fun DrawScope.drawGlassBody(path: Path, paint: GlassBodyPaint) {
@@ -441,6 +465,25 @@ internal fun DrawScope.drawGlassBody(path: Path, paint: GlassBodyPaint) {
                         endX = bodySize.width,
                     ),
                     style = Stroke(width = rim),
+                )
+            }
+
+            // Узкий (1dp) «мокрый срез» ровно по верхней кромке. Это то, что читается
+            // как стекло на 40dp кнопке, где широкая полоса света физически не помещается:
+            // градиент выше — диффузия, эта линия — отражение источника.
+            clipRect(left = 0f, top = 0f, right = bodySize.width, bottom = borderWidth * 2.5f) {
+                drawPath(
+                    path = path,
+                    brush = Brush.horizontalGradient(
+                        0f to Color.White.copy(alpha = paint.specularAlpha * 0.35f),
+                        0.5f to Color.White.copy(
+                            alpha = (paint.specularAlpha * 1.9f).coerceAtMost(0.75f),
+                        ),
+                        1f to Color.White.copy(alpha = paint.specularAlpha * 0.35f),
+                        startX = 0f,
+                        endX = bodySize.width,
+                    ),
+                    style = Stroke(width = borderWidth),
                 )
             }
         }

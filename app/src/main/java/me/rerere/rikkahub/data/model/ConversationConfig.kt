@@ -8,6 +8,7 @@ import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.data.datastore.resolveChatModel
 import kotlin.uuid.Uuid
 
 /**
@@ -110,10 +111,13 @@ fun Settings.getAssistantOf(conversation: Conversation): Assistant {
 
 /** 会话使用的聊天模型；会话开始后内置搜索以会话上固定的开关为准。 */
 fun Settings.getChatModelOf(conversation: Conversation): Model? {
-    val assistantModel = findModelById(getStoredAssistantOf(conversation).chatModelId ?: chatModelId)
+    // 助手/全局这一层同样按自有模型优先解析：会话没固定配置时，Auto 不该压过用户自己的模型
+    val assistantModel = resolveChatModel(getStoredAssistantOf(conversation).chatModelId ?: chatModelId)
     val config = conversation.config ?: return assistantModel
     // 固定的模型被删除后退回助手当前的模型，内置搜索也跟随该模型自身的开关
-    val model = findModelById(config.chatModelId) ?: return assistantModel
+    val pinned = config.chatModelId?.let { findModelById(it) } ?: return assistantModel
+    // 固定在 Auto 上的老会话，用户配好自有模型后跟着解析过去
+    val model = resolveChatModel(pinned.id) ?: assistantModel
     return model.copy(
         tools = if (config.builtInSearch) model.tools + BuiltInTools.Search else model.tools - BuiltInTools.Search
     )

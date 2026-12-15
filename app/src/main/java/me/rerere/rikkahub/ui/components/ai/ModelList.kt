@@ -78,6 +78,7 @@ import me.rerere.hugeicons.stroke.Text
 import me.rerere.hugeicons.stroke.Tools
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.data.datastore.DEFAULT_AUTO_MODEL_ID
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
@@ -104,6 +105,10 @@ internal fun Model.matchesPickerType(pickerType: ModelType): Boolean =
     type == pickerType ||
         (pickerType == ModelType.IMAGE && Modality.IMAGE in outputModalities)
 
+/** 内置 Auto（RikkaHub 免费兜底）挂在哪个提供商上。 */
+internal val ProviderSetting.holdsAutoModel: Boolean
+    get() = models.fastAny { it.id == DEFAULT_AUTO_MODEL_ID }
+
 class ModelListState internal constructor(
     modelId: Uuid?,
     providers: List<ProviderSetting>,
@@ -125,9 +130,12 @@ class ModelListState internal constructor(
         get() = modelId?.let { providers.findModelById(it) }
 
     val filteredProviders: List<ProviderSetting>
-        get() = providers.fastFilter { provider ->
-            provider.enabled && provider.models.fastAny { model -> model.matchesPickerType(type) }
-        }
+        get() = providers
+            .fastFilter { provider ->
+                provider.enabled && provider.models.fastAny { model -> model.matchesPickerType(type) }
+            }
+            // 内置 Auto 是兜底项，排在自己配置的提供商后面：列表从上往下就是「我的模型 → 默认」
+            .sortedBy { provider -> if (provider.holdsAutoModel) 1 else 0 }
 
     fun open() {
         visible = true
@@ -842,6 +850,12 @@ private fun ModelItem(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         ModelTypeTag(model = model)
+
+                        if (model.id == DEFAULT_AUTO_MODEL_ID) {
+                            Tag(type = TagType.DEFAULT) {
+                                Text(stringResource(R.string.model_list_default_badge))
+                            }
+                        }
 
                         ModelModalityTag(model = model)
 

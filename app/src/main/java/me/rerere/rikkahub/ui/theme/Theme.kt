@@ -32,6 +32,8 @@ import androidx.core.view.WindowCompat
 import kotlinx.serialization.Serializable
 import me.rerere.rikkahub.ui.components.glass.GlassLayerBudget
 import me.rerere.rikkahub.ui.components.glass.LocalGlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.LocalControlGlassLayerBudget
+import me.rerere.rikkahub.ui.components.glass.glassControlSamplingBudget
 import me.rerere.rikkahub.ui.components.glass.glassSamplingLayerBudget
 import me.rerere.rikkahub.ui.design.DesignTokens
 import me.rerere.rikkahub.ui.design.LocalDesign
@@ -175,6 +177,13 @@ fun RikkahubTheme(
     val glassCapacity = glassSamplingLayerBudget(appearance.glassScope)
     val glassLayerBudget = remember(glassCapacity) { GlassLayerBudget(glassCapacity) }
 
+    // Третья квота — контролы (кнопки, чипы, сегменты). Живёт здесь, на корне, а не в страницах:
+    // контролы есть везде, включая экраны, которые про бюджет знать не должны. Считается
+    // от scope × level чистой функцией — `rememberGlassPolicy()` здесь нельзя, `LocalAppearance`
+    // ставится ниже в этом же CompositionLocalProvider.
+    val controlCapacity = glassControlSamplingBudget(appearance.glassScope, appearance.glassLevel)
+    val controlLayerBudget = remember(controlCapacity) { GlassLayerBudget(controlCapacity) }
+
     // 视觉语言：一个不可变对象，组件只从这里读「形状/颜色/材料/阴影」。
     // remember(appearance) 不是优化而是正确性：DesignTokens 里有接口字段，每次组合重建一个
     // 不等的新实例会让 LocalDesign 失效，于是任何一次点击都重组整棵读它的树。
@@ -198,6 +207,7 @@ fun RikkahubTheme(
         LocalAvatarShapeOption provides appearance.avatarShape,
         LocalListItemStyle provides appearance.listStyle,
         LocalGlassLayerBudget provides glassLayerBudget,
+        LocalControlGlassLayerBudget provides controlLayerBudget,
         LocalDensity provides scaledDensity,
     ) {
         MaterialExpressiveTheme(

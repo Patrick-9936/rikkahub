@@ -112,6 +112,7 @@ import me.rerere.rikkahub.data.datastore.getCompactionContextLength
 import me.rerere.rikkahub.data.datastore.getContextCompactionTargetTokens
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.datastore.getCurrentChatModel
+import me.rerere.rikkahub.data.datastore.resolveChatModel
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.files.ChatDraftStore
 import me.rerere.rikkahub.data.model.Assistant
@@ -1489,7 +1490,7 @@ class ChatService(
 
                 val settings = settingsStore.settingsFlow.first()
                 val assistant = settings.getAssistantById(conversation.assistantId) ?: settings.getCurrentAssistant()
-                val model = settings.findModelById(
+                val model = settings.resolveChatModel(
                     conversation.chatModelId ?: assistant.chatModelId ?: settings.chatModelId
                 ) ?: return RerunToolResult.Failure("no chat model selected")
 
@@ -1629,7 +1630,7 @@ class ChatService(
         val initialConversation = getConversationFlow(conversationId).value
         val assistant = settings.getAssistantById(initialConversation.assistantId)
             ?: settings.getCurrentAssistant()
-        val model = settings.findModelById(
+        val model = settings.resolveChatModel(
             initialConversation.chatModelId ?: assistant.chatModelId ?: settings.chatModelId
         )
             ?: throw IllegalStateException(context.getString(R.string.error_no_chat_model_selected))

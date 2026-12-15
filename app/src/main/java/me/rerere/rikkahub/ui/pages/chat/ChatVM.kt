@@ -35,6 +35,7 @@ import me.rerere.ai.ui.isEmptyInputMessage
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.datastore.DEFAULT_AUTO_MODEL_ID
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.files.ChatDraftStore
@@ -322,6 +323,8 @@ class ChatVM(
     // 设置聊天模型
     fun setChatModel(model: Model) {
         viewModelScope.launch {
+            // явный выбор Auto — осознанное «хочу бесплатный», его нельзя перебивать
+            settingsStore.update { it.copy(preferAutoChatModel = model.id == DEFAULT_AUTO_MODEL_ID) }
             chatService.updateChatAssistant(_conversationId) { it.copy(chatModelId = model.id) }
         }
     }

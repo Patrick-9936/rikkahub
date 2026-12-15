@@ -3394,4 +3394,8 @@
   <string name="onboarding_bubble_providers_none">Я пока не могу ответить — нужен провайдер. Начнём с OpenAI?</string>
   <string name="onboarding_providers_start_openai">Начать с OpenAI</string>
   <string name="haptics_test_duration">%1$d мс</string>
+  <string name="model_list_default_badge">По умолчанию</string>
+  <!-- добавление модели -->
+  <string name="setting_provider_page_model_added_and_selected">Модель добавлена и выбрана</string>
+  <string name="setting_provider_page_model_id_duplicate">Такая модель уже добавлена</string>
 </resources>

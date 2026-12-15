@@ -305,7 +305,12 @@ private fun ModelSettingsPage(settings: Settings, vm: SettingVM, contentPadding:
     }
 
     ModelListSheet(state = chatModel) {
-        vm.updateSettings { latest -> latest.copy(chatModelId = it.id) }
+        vm.updateSettings { latest ->
+            latest.copy(
+                chatModelId = it.id,
+                preferAutoChatModel = it.id == me.rerere.rikkahub.data.datastore.DEFAULT_AUTO_MODEL_ID,
+            )
+        }
     }
     ModelListSheet(state = fastModel) {
         vm.updateSettings { latest -> latest.copy(fastModelId = it.id) }

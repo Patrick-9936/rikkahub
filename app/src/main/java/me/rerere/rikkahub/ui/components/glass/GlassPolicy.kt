@@ -34,14 +34,17 @@ data class GlassPolicy(
     /**
      * Нужно ли записывать второй снапшот — **только фон** (`SceneBackdrop.page`).
      *
-     * Он обслуживает поверхности, которые лежат В контенте (карточки, кнопки): из `chrome`
+     * Он обслуживает поверхности, которые лежат В контенте (карточки, кнопки, контролы): из `chrome`
      * они получили бы свой же прошлый кадр, а под ними на самом деле лежит фон страницы.
      * Условие то же, что у [recordingSnapshot], — «есть ли кто-то, кто будет сэмплировать»:
-     * без карточек в scope этот слой был бы чистой потерей полного экрана.
+     * без таких поверхностей в scope этот слой был бы чистой потерей полного экрана.
      */
     val recordingPageSnapshot: Boolean
-        get() = level > 0 &&
-            (scope.enablesGlass(GlassTarget.CARD) || scope.enablesGlass(GlassTarget.BUTTON))
+        get() = level > 0 && (
+            scope.enablesGlass(GlassTarget.CARD) ||
+                scope.enablesGlass(GlassTarget.BUTTON) ||
+                scope.enablesGlass(GlassTarget.CONTROL)
+            )
 
     fun levelFor(target: GlassTarget): Int = glassTargetLevel(scope, level, target)
 
@@ -114,6 +117,21 @@ const val MAX_PAGE_GLASS_SAMPLING_LAYERS: Int = 8
 
 val LocalPageGlassLayerBudget = compositionLocalOf<GlassLayerBudget?> { null }
 
+/**
+ * Третья квота: **контролы** — кнопки, чипы, сегменты, иконочные кнопки.
+ *
+ * Отдельная от квоты карточек, потому что цена разная: карточка — это запись размером в карточку
+ * и blur 8–20dp, контрол — запись 40×40dp и blur 2–3dp (`glassCompactSpec`). Смешать их в одном
+ * счётчике значило бы либо отобрать слоты у карточек, либо разрешить контролам съесть кадр.
+ *
+ * Шесть на экран. Считаем по площади, а не по штукам: 6 × 40×40dp = 9 600dp² ≈ 2.6% кадра
+ * 412×892dp — меньше, чем одна карточка. Двадцатая кнопка на экране настроек остаётся на
+ * [GlassPaint.TINT], и это не деградация: тинт + кромка + specular — ровно прежний вид.
+ */
+const val MAX_CONTROL_GLASS_SAMPLING_LAYERS: Int = 6
+
+val LocalControlGlassLayerBudget = compositionLocalOf<GlassLayerBudget?> { null }
+
 /** 一次事务里的配额：界面根节点建一个，玻璃层自己去领，不需要把 budget 逐层传下去 */
 @Composable
 fun rememberGlassLayerBudget(scope: GlassScope): GlassLayerBudget {
@@ -125,6 +143,27 @@ fun rememberGlassLayerBudget(scope: GlassScope): GlassLayerBudget {
 @Composable
 fun rememberPageGlassLayerBudget(policy: GlassPolicy = rememberGlassPolicy()): GlassLayerBudget {
     val capacity = if (policy.recordingPageSnapshot) MAX_PAGE_GLASS_SAMPLING_LAYERS else 0
+    return remember(capacity) { GlassLayerBudget(capacity) }
+}
+
+/**
+ * Квота для контролов — считается от scope × level, без чтения `GlassPolicy`.
+ *
+ * Так её можно завести в `AppTheme`: провайдер `LocalAppearance` ставится в том же
+ * `CompositionLocalProvider`, и `rememberGlassPolicy()` там прочитал бы ещё внешнее (дефолтное)
+ * значение. Чистая функция от двух полей настройки — единственный способ не зависеть от порядка.
+ */
+fun glassControlSamplingBudget(scope: GlassScope, level: Int): Int =
+    if (glassTargetLevel(scope, level, GlassTarget.CONTROL) > 0) {
+        MAX_CONTROL_GLASS_SAMPLING_LAYERS
+    } else {
+        0
+    }
+
+/** То же, что [rememberPageGlassLayerBudget], но для контролов. */
+@Composable
+fun rememberControlGlassLayerBudget(scope: GlassScope, level: Int): GlassLayerBudget {
+    val capacity = glassControlSamplingBudget(scope, level)
     return remember(capacity) { GlassLayerBudget(capacity) }
 }
 
@@ -142,6 +181,18 @@ internal fun rememberGlassSamplingSlot(): Boolean =
 @Composable
 internal fun rememberPageGlassSamplingSlot(): Boolean =
     rememberSamplingSlot(LocalPageGlassLayerBudget.current)
+
+/**
+ * Слот контрола. Берётся из [LocalControlGlassLayerBudget] — и это единственное место,
+ * где `null` в composition local **не** означает «без лимита»: контролов на экране десятки,
+ * и провайдер, которого забыли поставить, не должен молча разрешить все. Без квоты —
+ * честный отказ, то есть прежний [GlassPaint.TINT].
+ */
+@Composable
+internal fun rememberControlGlassSamplingSlot(): Boolean {
+    val budget = LocalControlGlassLayerBudget.current ?: return false
+    return rememberSamplingSlot(budget)
+}
 
 @Composable
 private fun rememberSamplingSlot(budget: GlassLayerBudget?): Boolean {
