@@ -8,7 +8,7 @@ Telegram-бот. Всё выключено по умолчанию.
 [![Release](https://img.shields.io/github/v/release/Patrick-9936/rikkahub-agent?include_prereleases&style=flat-square&label=release)](https://github.com/Patrick-9936/rikkahub-agent/releases)
 [![Android 8+](https://img.shields.io/badge/platform-Android%208%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Patrick-9936/rikkahub-agent/releases)
 
-База upstream — **3.3.4**. Текущий релиз форка — `3.3.4-agent.11`.
+База upstream — **3.3.4**. Текущий релиз форка — `3.3.4-agent.14`.
 
 Это форк-репозиторий: **[Patrick-9936/rikkahub-agent](https://github.com/Patrick-9936/rikkahub-agent)**,
 здесь же лежат релизы и CI.
@@ -247,7 +247,7 @@ lockfile, `pnpm run build` на выходе), поэтому оба бинар�
 
 Каждый пуш в `master`, в ветку `agent-*` и каждый тег `agent-v*` запускает workflow **Build APK**:
 он компилирует и выкладывает release-артефакт (только arm64). На теге номер версии берётся прямо
-из него (`agent-v3.3.4-agent.11` → `3.3.4-agent.11`, `versionCode = 200 + N`), иначе приложение не
+из него (`agent-v3.3.4-agent.14` → `3.3.4-agent.14`, `versionCode = 200 + N`), иначе приложение не
 увидело бы само себя в обновлениях.
 
 ---
